@@ -32,6 +32,12 @@ target_compile_options(odb_hello PRIVATE -Wall -Wextra -Wpedantic)
 
 # Give standalone first-party headers the application's exact compiler flags.
 # Keep the full compilation database unchanged for normal source-file tooling.
+# Rebuild a run's global_placement.odb from its trace (make bench-run).
+add_executable(trace_to_odb src/trace_to_odb.cpp)
+target_include_directories(trace_to_odb PRIVATE src)
+target_link_libraries(trace_to_odb PRIVATE opendb_core placement_json)
+target_compile_options(trace_to_odb PRIVATE -Wall -Wextra -Wpedantic)
+
 add_custom_target(clangd_database
   COMMAND "${CMAKE_COMMAND}"
     "-DGP_BUILD_DIR=${CMAKE_BINARY_DIR}"

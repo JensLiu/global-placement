@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "database/writeback.hpp"
 #include "gordian/solver.hpp"
 #include "odb/db.h"
 #include "utl/Logger.h"
@@ -76,22 +77,9 @@ int main(int argc, char *argv[]) {
           continue;
         }
         const auto [x, y] = registry.at(id)->get_xy();
-        const auto box = inst->getBBox()->getBox();
-        const double cx = 0.5 * box.xMin() + 0.5 * box.xMax();
-        const double cy = 0.5 * box.yMin() + 0.5 * box.yMax();
-        const auto location = inst->getLocation();
-        inst->setLocation(location.x() + static_cast<int>(std::lround(x - cx)),
-                          location.y() + static_cast<int>(std::lround(y - cy)));
+        gordian::place_inst_centre(inst, x, y);
       }
-      if (std::ifstream(output_db).good()) {
-        throw std::runtime_error("refusing to overwrite existing " + output_db);
-      }
-      std::ofstream output(output_db, std::ios::binary);
-      if (!output) {
-        throw std::runtime_error("Cannot create " + output_db);
-      }
-      output.exceptions(std::ios::failbit | std::ios::badbit);
-      database->write(output);
+      gordian::write_new_db(*database, output_db);
       std::cout << "Wrote global placement to " << output_db << std::endl;
     }
 
