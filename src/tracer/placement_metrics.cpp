@@ -340,9 +340,9 @@ FrameMetrics PlacementMetrics::evaluate(std::size_t frame, const IterationSnapsh
       if (region_area[r] <= 0) {
         continue;
       }
-      const auto &b = snapshot.regions[r].bounds;
-      worst = std::max({worst, std::abs(cog_x[r] / region_area[r] - (b[0] + b[2]) / 2),
-                        std::abs(cog_y[r] / region_area[r] - (b[1] + b[3]) / 2)});
+      const auto &centre = snapshot.regions[r].target_centre;
+      worst = std::max({worst, std::abs(cog_x[r] / region_area[r] - centre[0]),
+                        std::abs(cog_y[r] / region_area[r] - centre[1])});
     }
     metrics.cog_error = worst / dbu_;
     if (have_last_solve_) {
