@@ -27,12 +27,24 @@ struct RegionDebugInfo {
   std::size_t depth = 0;
 };
 
+#ifdef GORDIAN_MACRO_AWARE
+// Axis-aligned footprint of a fixed instance (e.g. a macro), in DBU.
+struct Obstacle {
+  double x_min, y_min, x_max, y_max;
+};
+#endif
+
 struct Region {
   // we only need to partition moavble modules, fixed modules are NOT used to
   // build constraint system
   Vector<const ModuleRef *> movable_modules;
 
   double x_min, y_min, x_max, y_max;
+
+#ifdef GORDIAN_MACRO_AWARE
+  // Fixed footprints clipped to this region, assumed not to overlap each other.
+  Vector<Obstacle> obstacles{};
+#endif
 
   RegionDebugInfo
       debug{}; // DEBUG ONLY; keep last so aggregate init is unchanged
@@ -55,9 +67,56 @@ struct Region {
     // return *std::ranges::min_element(movable_modules, larger);
     return movable_modules.front();
   }
+#ifdef GORDIAN_MACRO_AWARE
+  auto get_area() const -> double {
+    return (x_max - x_min) * (y_max - y_min);
+  }
+  // Area left for movable modules once the obstacles are taken out.
+  auto get_free_area() const -> double {
+    double free = get_area();
+    for (const auto &o : obstacles) {
+      free -= (o.x_max - o.x_min) * (o.y_max - o.y_min);
+    }
+    return std::max(0.0, free);
+  }
+  // An almost fully covered region falls back to plain rectangle geometry.
+  auto has_free_area() const -> bool {
+    return get_free_area() > 1e-9 * get_area();
+  }
+  // Target of the centre-of-gravity constraint: the centroid of the free area.
+  auto get_centre_xy() const -> Pair<double> {
+    const double x_mid = 0.5 * x_min + 0.5 * x_max;
+    const double y_mid = 0.5 * y_min + 0.5 * y_max;
+    if (obstacles.empty() || !has_free_area()) {
+      return {x_mid, y_mid};
+    }
+    // Moments are taken about the rectangle centre to limit cancellation.
+    double mx = 0, my = 0;
+    for (const auto &o : obstacles) {
+      const double area = (o.x_max - o.x_min) * (o.y_max - o.y_min);
+      mx -= area * (0.5 * o.x_min + 0.5 * o.x_max - x_mid);
+      my -= area * (0.5 * o.y_min + 0.5 * o.y_max - y_mid);
+    }
+    const double free = get_free_area();
+    return {std::clamp(x_mid + mx / free, x_min, x_max),
+            std::clamp(y_mid + my / free, y_min, y_max)};
+  }
+  // Keep the parts of the given footprints that lie inside this region.
+  void clip_obstacles_from(const Vector<Obstacle> &source) {
+    obstacles.clear();
+    for (const auto &o : source) {
+      const Obstacle c{std::max(o.x_min, x_min), std::max(o.y_min, y_min),
+                       std::min(o.x_max, x_max), std::min(o.y_max, y_max)};
+      if (c.x_min < c.x_max && c.y_min < c.y_max) {
+        obstacles.push_back(c);
+      }
+    }
+  }
+#else
   auto get_centre_xy() const -> Pair<double> {
     return {0.5 * x_min + 0.5 * x_max, 0.5 * y_min + 0.5 * y_max};
   }
+#endif
 };
 
 enum class RegionPartitionPolicy { Naive };
@@ -112,6 +171,10 @@ private:
     Region right_region{
         right_modules, is_vertical ? region_split_coord : p_x_min__,
         is_vertical ? p_y_min__ : region_split_coord, p_x_max__, p_y_max__};
+#ifdef GORDIAN_MACRO_AWARE
+    left_region.clip_obstacles_from(p_region__.obstacles);
+    right_region.clip_obstacles_from(p_region__.obstacles);
+#endif
     return std::make_pair(left_region, right_region);
   }
   auto naive_find_split__() -> std::optional<std::pair<size_t, double>> {
@@ -147,10 +210,48 @@ private:
     const auto &lo = is_vertical__ ? p_x_min__ : p_y_min__;
     const auto &hi = is_vertical__ ? p_x_max__ : p_y_max__;
     const auto alpha = *best_left_it / total_area;
+#ifdef GORDIAN_MACRO_AWARE
+    const auto region_split_coord = find_cut__(lo, hi, alpha);
+#else
     const auto region_split_coord = lo + alpha * (hi - lo);
+#endif
 
     return std::make_pair(module_split_idx, region_split_coord);
   }
+
+#ifdef GORDIAN_MACRO_AWARE
+  // Coordinate that leaves a fraction alpha of the region's free area on the
+  // low side. Both children then get capacity in proportion to their movable
+  // area, and their free-area centroids average to the parent's.
+  auto find_cut__(const double lo, const double hi, const double alpha) const
+      -> double {
+    const auto &obstacles = p_region__.obstacles;
+    if (obstacles.empty() || !p_region__.has_free_area()) {
+      return lo + alpha * (hi - lo);
+    }
+    const double extent = is_vertical__ ? p_y_max__ - p_y_min__
+                                        : p_x_max__ - p_x_min__;
+    const auto free_below = [&](const double cut) {
+      double free = (cut - lo) * extent;
+      for (const auto &o : obstacles) {
+        const double o_lo = is_vertical__ ? o.x_min : o.y_min;
+        const double o_hi = is_vertical__ ? o.x_max : o.y_max;
+        const double width = is_vertical__ ? o.y_max - o.y_min
+                                           : o.x_max - o.x_min;
+        free -= std::clamp(cut - o_lo, 0.0, o_hi - o_lo) * width;
+      }
+      return free;
+    };
+    // free_below never decreases with the cut, so bisection is safe.
+    const double target = alpha * p_region__.get_free_area();
+    double a = lo, b = hi;
+    for (int i = 0; i < 60; ++i) {
+      const double mid = 0.5 * a + 0.5 * b;
+      (free_below(mid) < target ? a : b) = mid;
+    }
+    return 0.5 * a + 0.5 * b;
+  }
+#endif
 
 private:
   const Region &p_region__;

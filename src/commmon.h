@@ -15,3 +15,5 @@ template <typename K, typename V> using TreeMap = std::map<K, V>;
 template <typename T> using Set = std::unordered_set<T>;
 template <typename T> using Pair = std::pair<T, T>;
 template <typename T> using Vector = std::vector<T>;
+
+#define GORDIAN_MACRO_AWARE
