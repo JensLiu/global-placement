@@ -76,6 +76,12 @@ if(BUILD_TESTING)
   target_compile_options(gordian_builder_smoke PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME gordian_builder_smoke COMMAND gordian_builder_smoke)
 
+  add_executable(region_obstacles_smoke tests/region_obstacles_smoke.cpp)
+  target_include_directories(region_obstacles_smoke PRIVATE src)
+  target_link_libraries(region_obstacles_smoke PRIVATE opendb_core Eigen3::Eigen)
+  target_compile_options(region_obstacles_smoke PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME region_obstacles_smoke COMMAND region_obstacles_smoke)
+
   add_executable(module_registry_views tests/module_registry_views.cpp)
   target_include_directories(module_registry_views PRIVATE src)
   target_link_libraries(module_registry_views PRIVATE opendb_core)

@@ -41,6 +41,9 @@ struct RegionSnapshot {
   std::optional<std::size_t> parent_id;
   std::size_t depth;
   Bounds bounds;
+  // Target of the centre-of-gravity constraint (free-area centroid). Used for
+  // the metrics only; not written to the trace file.
+  std::array<double, 2> target_centre;
 };
 
 // One parent region at one partition level. Built only from Region contents

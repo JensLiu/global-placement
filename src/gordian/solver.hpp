@@ -77,6 +77,19 @@ public:
     region.y_min = core_area.yMin();
     region.x_max = core_area.xMax();
     region.y_max = core_area.yMax();
+    // Macros and other fixed instances occupy space cells cannot use.
+    Vector<Obstacle> fixed_footprints;
+    for (auto *inst : block__->getInsts()) {
+      const auto id = module_registry__.from_inst(inst)->get_id();
+      if (module_registry__.is_fixed(id)) {
+        const auto box = inst->getBBox()->getBox();
+        fixed_footprints.push_back({static_cast<double>(box.xMin()),
+                                    static_cast<double>(box.yMin()),
+                                    static_cast<double>(box.xMax()),
+                                    static_cast<double>(box.yMax())});
+      }
+    }
+    region.clip_obstacles_from(fixed_footprints);
     regions__ = {region};
   }
 
