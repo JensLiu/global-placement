@@ -82,6 +82,11 @@ if(BUILD_TESTING)
   target_compile_options(region_obstacles_smoke PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME region_obstacles_smoke COMMAND region_obstacles_smoke)
 
+  add_executable(hypergraph_smoke tests/hypergraph_smoke.cpp)
+  target_include_directories(hypergraph_smoke PRIVATE src)
+  target_link_libraries(hypergraph_smoke PRIVATE Eigen3::Eigen)
+  add_test(NAME hypergraph_smoke COMMAND hypergraph_smoke)
+
   add_executable(module_registry_views tests/module_registry_views.cpp)
   target_include_directories(module_registry_views PRIVATE src)
   target_link_libraries(module_registry_views PRIVATE opendb_core)

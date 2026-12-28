@@ -14,7 +14,12 @@ endif
 BUILD_DIR ?= build/$(BUILD_TYPE)
 GENERATOR ?= Ninja
 JOBS ?= $(shell nproc)
-GP_DEPENDENCY_CACHE ?= $(abspath ../../OpenROAD/bazel-OpenROAD/external)
+# Prefer the OpenROAD submodule's Bazel cache; otherwise use a checkout two levels up.
+GP_DEPENDENCY_CACHE ?= $(abspath $(firstword $(wildcard OpenROAD/bazel-OpenROAD/external) ../../OpenROAD/bazel-OpenROAD/external))
+# scripts/bench.py runs $OPENROAD, or openroad from PATH when it is unset.
+ifneq ($(wildcard install/OpenROAD/bin/openroad),)
+export OPENROAD ?= $(abspath install/OpenROAD/bin/openroad)
+endif
 # Design selection: any ORFS design with results up to 3_2 (gcd, picorv32, bp, ariane136, ...).
 # Name it as an extra goal, e.g. `make run gcd`, `make bench picorv32`; a unique
 # prefix also works (`make bench picorv`). DESIGN=... still works.
