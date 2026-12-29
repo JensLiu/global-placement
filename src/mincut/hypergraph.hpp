@@ -2,6 +2,7 @@
 #include "commmon.h"
 #include <algorithm>
 #include <cstddef>
+#include <stdexcept>
 #include <utility>
 
 namespace mincut {
@@ -43,12 +44,25 @@ private:
 
 enum class Side { Left, Right };
 
-inline auto count_crossings(const Hypergraph &graph, const Vector<Side> $side)
+inline auto count_crossings(const Hypergraph &graph, const Vector<Side> &side)
     -> std::size_t {
+  if (side.size() != graph.n_cells()) {
+    throw std::invalid_argument(
+        "count_crossings: side size != number of cells");
+  }
   std::size_t crossings = 0;
   auto nets = graph.n_nets();
   for (std::size_t net = 0; net < nets; net++) {
-    const auto cells = graph.cells_of(net);
+    const auto &cells = graph.cells_of(net);
+    bool seen_left = false, seen_right = false;
+    for (const auto &cell : cells) {
+      seen_left = seen_left || side[cell] == Side::Left;
+      seen_right = seen_right || side[cell] == Side::Right;
+      if (seen_right && seen_left) {
+        crossings++;
+        break;
+      }
+    }
   }
   return crossings;
 }

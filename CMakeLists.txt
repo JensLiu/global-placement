@@ -93,6 +93,12 @@ if(BUILD_TESTING)
   target_link_libraries(hypergraph_smoke PRIVATE Eigen3::Eigen)
   add_test(NAME hypergraph_smoke COMMAND hypergraph_smoke)
 
+  add_executable(gkl_smoke tests/gkl_smoke.cpp)
+  target_include_directories(gkl_smoke PRIVATE src)
+  target_link_libraries(gkl_smoke PRIVATE Eigen3::Eigen)
+  target_compile_options(gkl_smoke PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME gkl_smoke COMMAND gkl_smoke)
+
   add_executable(module_registry_views tests/module_registry_views.cpp)
   target_include_directories(module_registry_views PRIVATE src)
   target_link_libraries(module_registry_views PRIVATE opendb_core)
