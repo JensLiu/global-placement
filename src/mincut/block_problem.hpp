@@ -94,6 +94,47 @@ inline auto initial_sides(std::size_t n_cells, std::size_t n_dummies,
   return res;
 }
 
+inline auto grown_sides(const Hypergraph &graph, std::size_t n_cells,
+                        std::size_t n_left) -> Vector<Side> {
+  if (n_left + n_outside > graph.n_cells()) {
+    throw std::invalid_argument("grown_sides: not enough vertices");
+  }
+  Vector<Side> res(graph.n_cells(), Side::Right);
+  Vector<int> links(graph.n_cells(), 0);
+  Vector<bool> reached(graph.n_nets(), false);
+
+  // puts a vertex on the left and updtes links
+  const auto move_left = [&](std::size_t vertex) {
+    res[vertex] = Side::Left;
+    for (const auto &net : graph.nets_of(vertex)) {
+      if (reached[net])
+        continue;
+      reached[net] = true;
+      for (const auto &cell : graph.cells_of(net)) {
+        links[cell]++;
+      }
+    }
+  };
+
+  move_left(n_cells); // outside left
+
+  for (std::size_t i = 0; i < n_left; i++) {
+    if (i >= n_cells) { // no cell then use dummy
+      move_left(i + n_outside);
+      continue;
+    }
+    std::optional<std::size_t> best;
+    for (std::size_t cell = 0; cell < n_cells; cell++) {
+      if (res[cell] == Side::Left)
+        continue;
+      if (!best || links[cell] > links[*best])
+        best = cell;
+    }
+    move_left(*best);
+  }
+  return res;
+}
+
 inline auto cut_block(const Netlist &netlist, const Block &block,
                       const Vector<SlotRange> &cell_slots, const SlotGrid &grid,
                       bool vertical) -> std::optional<std::pair<Block, Block>> {
@@ -115,7 +156,7 @@ inline auto cut_block(const Netlist &netlist, const Block &block,
   const Hypergraph graph = make_block_graph(netlist, block, cell_slots, grid,
                                             *line, vertical, dummies);
 
-  auto side = initial_sides(n_cells, dummies, left_free);
+  auto side = grown_sides(graph, n_cells, left_free);
   Vector<bool> locked(graph.n_cells(), false);
   locked[n_cells] = true;     // outside left
   locked[n_cells + 1] = true; // outside right
