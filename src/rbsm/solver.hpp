@@ -5,9 +5,11 @@
 #include "rbsm/spatial_index.hpp"
 #include "tracer/placement_tracer.hpp"
 
+#include <algorithm>
 #include <cassert>
 #include <cmath>
 #include <functional>
+#include <map>
 #include <random>
 #include <stdexcept>
 #include <utility>
@@ -84,191 +86,195 @@ public:
     return {output, std::move(dx), std::move(dy)};
   }
 
-  auto get_core_wh() -> std::pair<double, double> {
+private:
+  struct PenaltyDiff {
+    double val, dx, dy;
+    bool has_zero; // The subdifferential contains the zero vector.
+  };
+
+  auto centre_bounds(const ModuleRef &module) const -> ModuleBBox {
     const auto core = registry__.core();
-    const double W = core.xmax - core.xmin;
-    const double H = core.ymax - core.ymin;
-    return std::make_pair(W, H);
-  }
-
-  auto boundary_subpass(const std::vector<double> &dL_dx,
-                        const std::vector<double> &dL_dy) -> PassResult {
-    const auto [W, H] = get_core_wh();
-
-    double result = 0;
-    std::vector<double> dx, dy;
-    dx.resize(registry__.movable_count());
-    dy.resize(registry__.movable_count());
-
-    for (const auto module : registry__.movable_modules()) {
-      const auto id = module.get_id();
-      const double w = module.get_width(), h = module.get_height();
-      const double half_w = w / 2;
-      const double half_h = h / 2;
-      const double wp = W - half_w;
-      const double hp = H - half_h;
-      const auto [x, y] = module.get_xy();
-
-      // forward
-      const double lb = std::max(0.0, half_w - x) + std::max(0.0, x - wp) +
-                        std::max(0.0, half_h - y) + std::max(0.0, y - hp);
-      // backward
-      const auto partial = [](const auto x, const auto half_w, const auto wp) {
-        if (x < half_w) {
-          return std::make_pair(-1.0, false);
-        } else if (x == half_w) {
-          // [-1, 0]
-          return std::make_pair(-0.5, true);
-        } else if (half_w < x && x < wp) {
-          return std::make_pair(0.0, true);
-        } else if (x == wp) {
-          // [0, 1]
-          return std::make_pair(0.5, true);
-        } else {
-          return std::make_pair(1.0, false);
-        }
-      };
-      const auto [dlb_dx, dx_has_zero] = partial(x, half_w, wp);
-      const auto [dlb_dy, dy_has_zero] = partial(y, half_h, hp);
-      const double gamma = [&]() {
-        if (dx_has_zero && dy_has_zero) {
-          return gamma_0;
-        } else {
-#ifdef RSBM_PAPER
-          const auto gx = dlb_dx == 0 ? 0.0 : dL_dx[id] / dlb_dx;
-          const auto gy = dlb_dy == 0 ? 0.0 : dL_dy[id] / dlb_dy;
-#else
-          const auto gx = dlb_dx == 0 ? 0.0 : std::abs(dL_dx[id] / dlb_dx);
-          const auto gy = dlb_dy == 0 ? 0.0 : std::abs(dL_dy[id] / dlb_dy);
-#endif
-          if (dlb_dx == 0) {
-            return std::ceil(gy);
-          }
-          if (dlb_dy == 0) {
-            return std::ceil(gx);
-          }
-          return std::ceil(std::max(gx, gy));
-        }
-      }();
-      dx[id] = gamma * dlb_dx;
-      dy[id] = gamma * dlb_dy;
-      result += gamma * lb;
+    const double half_w = module.get_width() / 2;
+    const double half_h = module.get_height() / 2;
+    const ModuleBBox bounds{core.xmin + half_w, core.ymin + half_h,
+                            core.xmax - half_w, core.ymax - half_h};
+    if (bounds.xmin > bounds.xmax || bounds.ymin > bounds.ymax) {
+      throw std::runtime_error("Movable module does not fit inside the core");
     }
-    return {result, std::move(dx), std::move(dy)};
+    return bounds;
   }
 
-  auto overlap_subpass(const std::vector<double> &dL_dx,
-                       const std::vector<double> &dL_dy) -> PassResult {
+  auto boundary_diff(const ModuleRef &module) const -> PenaltyDiff {
+    const auto [xmin, ymin, xmax, ymax] = centre_bounds(module);
+    const auto [x, y] = module.get_xy();
+    const double lb = std::max(0.0, xmin - x) + std::max(0.0, x - xmax) +
+                      std::max(0.0, ymin - y) + std::max(0.0, y - ymax);
+    const auto partial = [](double x, double lo, double hi) {
+      if (x < lo)
+        return -1.0;
+      if (x > hi)
+        return 1.0;
+      // Midpoint at contact; the two slopes cancel for an exact fit.
+      return (x == hi ? 0.5 : 0.0) - (x == lo ? 0.5 : 0.0);
+    };
+    return {lb, partial(x, xmin, xmax), partial(y, ymin, ymax), lb == 0};
+  }
+
+  auto overlap_diff(const ModuleRef &mi, const ModuleRef &mj) const
+      -> PenaltyDiff {
+    const auto [xi, yi] = mi.get_xy();
+    const auto [xj, yj] = mj.get_xy();
+    const auto wi = mi.get_width(), hi = mi.get_height();
+    const auto wj = mj.get_width(), hj = mj.get_height();
+
+    // forward
+    const auto del_x = xi - xj;
+    const auto del_y = yi - yj;
+    const auto wij = (wi + wj) / 2;
+    const auto hij = (hi + hj) / 2;
+    const auto u = std::abs(del_x) / wij;
+    const auto v = std::abs(del_y) / hij;
+    const auto z = std::max(u, v);
+    const auto q = 1 - z;
+    const auto p = std::max(0.0, q);
+
+    // backward
+    const auto [s, s_has_zero] = [&]() {
+      if (q > 0) {
+        return std::make_pair(1.0, false);
+      } else if (q == 0) {
+        // [0, 1]
+        return std::make_pair(0.5, true);
+      } else {
+        return std::make_pair(0.0, true);
+      }
+    }();
+
+    // alpha can never result <0,0> in <dx, dy>
+    // since dx requires alpha and dy requires (1-alpha).
+    const auto alpha = [&]() {
+      if (u > v) {
+        return 1.0;
+      } else if (u == v) {
+        // [0, 1]
+        return 0.5;
+      } else {
+        return 0.0;
+      }
+    }();
+
+    const auto sigma = [&](const auto del) {
+      if (del < 0) {
+        return std::make_pair(-1.0, false);
+      } else if (del == 0) {
+        // [-1, 1]
+        return std::make_pair(0.0, true);
+      } else {
+        return std::make_pair(1.0, false);
+      }
+    };
+    const auto [sigma_x, sigma_x_has_zero] = sigma(del_x);
+    const auto [sigma_y, sigma_y_has_zero] = sigma(del_y);
+
+    const auto dp_dx = -s * alpha * sigma_x / wij;
+    const auto dp_dy = -s * (1 - alpha) * sigma_y / hij;
+
+    return {p, dp_dx, dp_dy,
+            s_has_zero || (sigma_x_has_zero && sigma_y_has_zero)};
+  }
+
+  auto adaptive_gamma(double dL_dx, double dL_dy, const PenaltyDiff &diff) const
+      -> double {
+    if (diff.has_zero) {
+      return gamma_0;
+    }
+    const auto ratio = [](double numerator, double denominator) {
+#ifdef RBSM_PAPER
+      return numerator / denominator;
+#else
+      return std::abs(numerator / denominator);
+#endif
+    };
+    assert(diff.dx != 0 || diff.dy != 0);
+    if (diff.dx == 0)
+      return std::ceil(ratio(dL_dy, diff.dy));
+    if (diff.dy == 0)
+      return std::ceil(ratio(dL_dx, diff.dx));
+    return std::ceil(std::max(ratio(dL_dx, diff.dx), ratio(dL_dy, diff.dy)));
+  }
+
+public:
+  auto boundary_gamma(const PassResult &hpwl) const -> std::vector<double> {
+    std::vector<double> gamma(registry__.movable_count());
+    for (const auto &module : registry__.movable_modules()) {
+      const auto id = module.get_id();
+      gamma[id] =
+          adaptive_gamma(hpwl.dx[id], hpwl.dy[id], boundary_diff(module));
+    }
+    return gamma;
+  }
+
+  auto boundary_subpass(const std::vector<double> &gamma) const -> PassResult {
+    PassResult result;
+    result.dx.resize(registry__.movable_count());
+    result.dy.resize(registry__.movable_count());
+    for (const auto &module : registry__.movable_modules()) {
+      const auto id = module.get_id();
+      const auto diff = boundary_diff(module);
+      result.val += gamma[id] * diff.val;
+      result.dx[id] = gamma[id] * diff.dx;
+      result.dy[id] = gamma[id] * diff.dy;
+    }
+    return result;
+  }
+
+  using OverlapGamma = std::map<std::pair<ModuleId, ModuleId>, double>;
+
+  auto overlap_gamma(const PassResult &hpwl) -> OverlapGamma {
     spatial_index__.build();
-
-    double result = 0;
-    std::vector<double> dx, dy;
-    dx.resize(registry__.movable_count());
-    dy.resize(registry__.movable_count());
-
-    const auto modules = registry__.movable_modules();
-    for (const auto mi : modules) {
+    OverlapGamma gamma;
+    for (const auto &mi : registry__.movable_modules()) {
       const auto i = mi.get_id();
-      const auto [xi, yi] = mi.get_xy();
-      const auto wi = mi.get_width();
-      const auto hi = mi.get_height();
       for (const auto j : spatial_index__.overlaps(i)) {
         if (j <= i) {
           continue;
         }
-        const auto mj = registry__.at(j);
-        const auto [xj, yj] = mj->get_xy();
-        const auto wj = mj->get_width();
-        const auto hj = mj->get_height();
-
-        // forward
-        const auto del_x = xi - xj;
-        const auto del_y = yi - yj;
-        const auto wij = (wi + wj) / 2;
-        const auto hij = (hi + hj) / 2;
-        const auto u = std::abs(del_x) / wij;
-        const auto v = std::abs(del_y) / hij;
-        const auto z = std::max(u, v);
-        const auto q = 1 - z;
-        const auto p = std::max(0.0, q);
-
-        // backward
-        const auto [s, s_has_zero] = [&]() {
-          if (q > 0) {
-            return std::make_pair(1.0, false);
-          } else if (q == 0) {
-            // [0, 1]
-            return std::make_pair(0.5, true);
-          } else {
-            return std::make_pair(0.0, true);
-          }
-        }();
-
-        // alpha can never result <0,0> in <dx, dy>
-        // since dx requires alpha and dy requires (1-alpha).
-        const auto alpha = [&]() {
-          if (u > v) {
-            return 1.0;
-          } else if (u == v) {
-            // [0, 1]
-            return 0.5;
-          } else {
-            return 0.0;
-          }
-        }();
-
-        const auto sigma = [&](const auto del) {
-          if (del < 0) {
-            return std::make_pair(-1.0, false);
-          } else if (del == 0) {
-            // [-1, 1]
-            return std::make_pair(0.0, true);
-          } else {
-            return std::make_pair(1.0, false);
-          }
-        };
-        const auto [sigma_x, sigma_x_has_zero] = sigma(del_x);
-        const auto [sigma_y, sigma_y_has_zero] = sigma(del_y);
-
-        const auto dp_dx = -s * alpha * sigma_x / wij;
-        const auto dp_dy = -s * (1 - alpha) * sigma_y / hij;
-
-        const auto gamma = [&]() {
-          const auto dp_has_zero =
-              s_has_zero || (sigma_x_has_zero && sigma_y_has_zero);
-          if (dp_has_zero) {
-            return gamma_0;
-          } else {
-            // The paper's learning gamma could be negative, is this the correct
-            // behaviour?
-#ifdef RBSM_PAPER
-            const auto gx = dp_dx == 0 ? 0.0 : dL_dx[i] / dp_dx;
-            const auto gy = dp_dy == 0 ? 0.0 : dL_dy[i] / dp_dy;
-#else
-            const auto gx = dp_dx == 0 ? 0.0 : std::abs(dL_dx[i] / dp_dx);
-            const auto gy = dp_dy == 0 ? 0.0 : std::abs(dL_dy[i] / dp_dy);
-#endif
-            if (dp_dx == 0) {
-              return std::ceil(gy);
-            }
-            if (dp_dy == 0) {
-              return std::ceil(gx);
-            }
-            return std::ceil(std::max(gx, gy));
-          }
-        }();
-
-        result += gamma * p;
-        dx[i] += gamma * dp_dx;
-        dy[i] += gamma * dp_dy;
-        if (registry__.is_movable(j)) {
-          dx[j] -= gamma * dp_dx;
-          dy[j] -= gamma * dp_dy;
+        const auto diff = overlap_diff(mi, *registry__.at(j));
+        const double weight = adaptive_gamma(hpwl.dx[i], hpwl.dy[i], diff);
+        // Only the default is implicit. An explicit zero must survive movement.
+        if (weight != gamma_0) {
+          gamma.emplace(std::make_pair(i, j), weight);
         }
       }
     }
+    return gamma;
+  }
 
-    return {result, std::move(dx), std::move(dy)};
+  auto overlap_subpass(const OverlapGamma &gamma) -> PassResult {
+    // Update the neighbours, not their outer-iteration weights.
+    spatial_index__.build();
+    PassResult result;
+    result.dx.resize(registry__.movable_count());
+    result.dy.resize(registry__.movable_count());
+    for (const auto &mi : registry__.movable_modules()) {
+      const auto i = mi.get_id();
+      for (const auto j : spatial_index__.overlaps(i)) {
+        if (j <= i) {
+          continue;
+        }
+        const auto diff = overlap_diff(mi, *registry__.at(j));
+        const auto it = gamma.find({i, j});
+        const double weight = it == gamma.end() ? gamma_0 : it->second;
+        result.val += weight * diff.val;
+        result.dx[i] += weight * diff.dx;
+        result.dy[i] += weight * diff.dy;
+        if (registry__.is_movable(j)) {
+          result.dx[j] -= weight * diff.dx;
+          result.dy[j] -= weight * diff.dy;
+        }
+      }
+    }
+    return result;
   }
 
   void update_positions(const PassResult &pass, const double learning_rate) {
@@ -281,39 +287,30 @@ public:
   }
 
   void pass(const double learning_rate) {
-    for (int step = 0; step < n_steps; step++) {
-      const auto hpwl = hpwl_subpass();
+    auto hpwl = hpwl_subpass();
+    const auto gamma_i = boundary_gamma(hpwl);
+    const auto gamma_ij = overlap_gamma(hpwl);
+    for (size_t step = 0; step < n_steps; step++) {
+      if (step != 0) {
+        hpwl = hpwl_subpass();
+      }
       update_positions(hpwl, learning_rate);
 
-      const auto penalties = [&]() {
-        const auto boundary = boundary_subpass(hpwl.dx, hpwl.dy);
-        const auto overlap = overlap_subpass(hpwl.dx, hpwl.dy);
-        std::vector<double> dx = std::move(boundary.dx);
-        std::vector<double> dy = std::move(boundary.dy);
-        const size_t n_movables = registry__.movable_count();
-        assert(n_movables == dx.size() && n_movables == dy.size());
-        for (size_t i = 0; i < n_movables; i++) {
-          dx[i] += overlap.dx[i];
-          dy[i] += overlap.dy[i];
-        }
-        return PassResult{boundary.val + overlap.val, std::move(dx),
-                          std::move(dy)};
-      }();
+      auto penalties = boundary_subpass(gamma_i);
+      const auto overlap = overlap_subpass(gamma_ij);
+      penalties.val += overlap.val;
+      for (size_t i = 0; i < registry__.movable_count(); i++) {
+        penalties.dx[i] += overlap.dx[i];
+        penalties.dy[i] += overlap.dy[i];
+      }
       update_positions(penalties, learning_rate);
     }
   }
 
   void random_initialise() {
     std::mt19937 rng(67);
-    const auto core = registry__.core();
     for (const auto &module : registry__.movable_modules()) {
-      const double half_w = module.get_width() / 2;
-      const double half_h = module.get_height() / 2;
-      const double xmin = core.xmin + half_w, xmax = core.xmax - half_w;
-      const double ymin = core.ymin + half_h, ymax = core.ymax - half_h;
-      if (xmin > xmax || ymin > ymax) {
-        throw std::runtime_error("Movable module does not fit inside the core");
-      }
+      const auto [xmin, ymin, xmax, ymax] = centre_bounds(module);
       const double x = std::uniform_real_distribution<double>(xmin, xmax)(rng);
       const double y = std::uniform_real_distribution<double>(ymin, ymax)(rng);
       registry__.place_module(module.get_id(), x, y);
@@ -336,8 +333,8 @@ private:
   ModuleRegistry &registry__;
   SpatialIndex spatial_index__;
   const double gamma_0 = 1000;
-  const double n_steps = 25;
-  const double learning_rate_0 = 1;
+  const size_t n_steps = 25;
+  const double learning_rate_0 = 0.1;
   const size_t max_iters = 1000;
 };
 
