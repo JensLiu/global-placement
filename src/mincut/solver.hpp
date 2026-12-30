@@ -7,13 +7,19 @@
 #include "mincut/make_slot_grid.hpp"
 #include "mincut/netlist.hpp"
 #include "mincut/quadrature.hpp"
+#include "mincut/slice_bisection.hpp"
 #include <odb/db.h>
 #include <stdexcept>
 namespace mincut {
 
+// in which order the chip is cut
+enum class CutOrder { Quadrature, SliceBisection };
+
 class Solver {
 public:
-  Solver(odb::dbBlock *block, gordian::IoMode io_mode) : block__(block) {
+  Solver(odb::dbBlock *block, gordian::IoMode io_mode,
+         CutOrder order = CutOrder::Quadrature)
+      : block__(block), order__(order) {
     if (!gordian::Solver::input_validity_checker__(block))
       throw std::runtime_error("Unsupported input");
     registry__.collect(block, io_mode);
@@ -31,7 +37,9 @@ public:
 
     auto netlist = build_netlist(block__, registry__);
 
-    auto ranges = quadrature(netlist, grid);
+    auto ranges = order__ == CutOrder::Quadrature
+                      ? quadrature(netlist, grid)
+                      : slice_bisection(netlist, grid);
     auto cells_pos = cell_positions(ranges, grid);
 
     for (std::size_t cell = 0; cell < n_cells; cell++) {
@@ -46,6 +54,7 @@ public:
 
 private:
   odb::dbBlock *block__;
+  CutOrder order__;
   gordian::ModuleRegistry registry__;
 };
 } // namespace mincut
