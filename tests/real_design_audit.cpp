@@ -24,12 +24,12 @@ struct Net { std::vector<Endpoint> pins; double weight; };
 
 // No PinRef, module-pair loops, C or Z: differentiate each pin's distance
 // from its net's mean. Fixed endpoints participate in that mean as constants.
-auto extract(odb::dbBlock *block, const gordian::ModuleRegistry &registry,
-             gordian::IoMode mode) -> std::vector<Net> {
+auto extract(odb::dbBlock *block, const database::ModuleRegistry &registry,
+             database::IoMode mode) -> std::vector<Net> {
   std::vector<Net> nets;
   std::size_t max_pins = 0, pairs = 0;
   for (auto *net : block->getNets()) {
-    if (!gordian::GlobalParameterBuilder::include_net__(net)) continue;
+    if (!database::include_net__(net)) continue;
     Net out{{}, static_cast<double>(net->getWeight())};
     for (auto *pin : net->getITerms()) {
       int x, y;
@@ -39,7 +39,7 @@ auto extract(odb::dbBlock *block, const gordian::ModuleRegistry &registry,
                          x - 0.5 * box.xMin() - 0.5 * box.xMax(),
                          y - 0.5 * box.yMin() - 0.5 * box.yMax()});
     }
-    if (mode == gordian::IoMode::FIXED) {
+    if (mode == database::IoMode::FIXED) {
       for (auto *pin : net->getBTerms())
         out.pins.push_back({static_cast<Eigen::Index>(registry.from_bterm(pin)->get_id()), 0, 0});
     }
@@ -52,7 +52,7 @@ auto extract(odb::dbBlock *block, const gordian::ModuleRegistry &registry,
   return nets;
 }
 
-auto gradient(const std::vector<Net> &nets, const gordian::ModuleRegistry &registry,
+auto gradient(const std::vector<Net> &nets, const database::ModuleRegistry &registry,
               const Eigen::VectorXd &moving, bool y_axis) -> Eigen::VectorXd {
   Eigen::VectorXd g = Eigen::VectorXd::Zero(moving.size());
   auto coordinate = [&](const Endpoint &p) {
@@ -90,7 +90,7 @@ void dump(std::ofstream &out, const Eigen::SparseMatrix<double> &matrix) {
 
 // Orthogonal projection onto the tangent of the area-centroid constraints,
 // independently of the representative and of the constructed null-space Z.
-auto tangent(Eigen::VectorXd g, const std::vector<gordian::Region> &regions)
+auto tangent(Eigen::VectorXd g, const std::vector<database::Region> &regions)
     -> Eigen::VectorXd {
   for (const auto &region : regions) {
     long double dot = 0, norm = 0;
@@ -115,7 +115,7 @@ int main(int argc, char **argv) {
     require(parallel || compare || std::string(argv[2]) == "serial", "invalid builder");
     const int levels = std::stoi(argv[4]);
     const auto mode = argc > 5 && std::string(argv[5]) == "skip"
-                          ? gordian::IoMode::SKIP : gordian::IoMode::FIXED;
+                          ? database::IoMode::SKIP : database::IoMode::FIXED;
     std::cout << std::setprecision(17);
 #ifdef _OPENMP
     std::cout << "THREADS " << omp_get_max_threads() << " EIGEN_THREADS " << Eigen::nbThreads() << '\n';
@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
     input.exceptions(std::ios::failbit | std::ios::badbit);
     db->read(input);
     auto *block = db->getChip()->getBlock();
-    gordian::ModuleRegistry registry;
+    database::ModuleRegistry registry;
     registry.collect(block, mode);
     const auto n = static_cast<Eigen::Index>(registry.movable_count());
     std::cout << "MODULES movable " << n << " fixed " << registry.n_fixed_modules() << std::endl;
@@ -181,12 +181,12 @@ int main(int argc, char **argv) {
         require(error < 1e-11 && direct.allFinite() && assembled.allFinite(), "independent gradient mismatch");
       }
     }
-    gordian::Region root;
+    database::Region root;
     const auto core = block->getCoreArea();
     root.x_min = core.xMin(); root.x_max = core.xMax();
     root.y_min = core.yMin(); root.y_max = core.yMax();
     for (const auto &m : registry.movable_modules()) root.movable_modules.push_back(&m);
-    std::vector<gordian::Region> regions{root};
+    std::vector<database::Region> regions{root};
     Eigen::VectorXd x(n), y(n);
     for (const auto &m : registry.movable_modules()) {
       const auto xy = m.get_xy(); x(m.get_id()) = xy.first; y(m.get_id()) = xy.second;
@@ -257,10 +257,10 @@ int main(int argc, char **argv) {
       dump(output, x); dump(output, y);
       for (Eigen::Index i = 0; i < n; ++i) registry.place_module(i, x(i), y(i));
       bool done = true;
-      std::vector<gordian::Region> next;
+      std::vector<database::Region> next;
       for (const auto &region : regions) {
         done = done && region.movable_modules.size() <= 5;
-        gordian::RegionPartitioner<gordian::RegionPartitionPolicy::Naive> partitioner(region, level % 2 == 0);
+        database::RegionPartitioner<database::RegionPartitionPolicy::Naive> partitioner(region, level % 2 == 0);
         partitioner.skip_when_n_modules_below(5);
         const auto split = partitioner.partition();
         if (split) { next.push_back(split->first); next.push_back(split->second); }

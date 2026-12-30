@@ -28,9 +28,9 @@ struct CentroidNet {
 
 // Independent full pin-centroid model followed by fixed substitution.
 inline void verify_objective(const gordian::MovableSystem& system,
-                             const gordian::ModuleRegistry& registry,
+                             const database::ModuleRegistry& registry,
                              const std::vector<odb::dbNet*>& included_nets,
-                             gordian::IoMode io_mode, std::mt19937& rng) {
+                             database::IoMode io_mode, std::mt19937& rng) {
   const auto n = static_cast<Eigen::Index>(registry.size());
   Eigen::MatrixXd expected_c = Eigen::MatrixXd::Zero(n, n);
   Eigen::VectorXd expected_bx = Eigen::VectorXd::Zero(n);
@@ -51,7 +51,7 @@ inline void verify_objective(const gordian::MovableSystem& system,
                            x - 0.5 * bbox.xMin() - 0.5 * bbox.xMax(),
                            y - 0.5 * bbox.yMin() - 0.5 * bbox.yMax()});
     }
-    if (io_mode == gordian::IoMode::FIXED) {
+    if (io_mode == database::IoMode::FIXED) {
       for (auto *bterm : net->getBTerms()) {
         endpoints.push_back({registry.from_bterm(bterm)->get_id(), 0, 0});
       }
@@ -201,8 +201,8 @@ inline void randomized_objective_checks() {
       bpin->setPlacementStatus(k == 1 ? odb::dbPlacementStatus::LOCKED
                                      : odb::dbPlacementStatus::PLACED);
     }
-    for (auto mode : {gordian::IoMode::SKIP, gordian::IoMode::FIXED}) {
-      gordian::ModuleRegistry registry;
+    for (auto mode : {database::IoMode::SKIP, database::IoMode::FIXED}) {
+      database::ModuleRegistry registry;
       registry.collect(block, mode);
       const gordian::GlobalParameterBuilder builder;
       auto system = builder.build(block, registry, mode);

@@ -10,7 +10,7 @@
 #include <stdexcept>
 #include <utility>
 
-namespace gordian {
+namespace database {
 
 class ModuleRef {
 public:
@@ -149,8 +149,8 @@ private:
   } src__;
 };
 
-} // namespace gordian
+} // namespace database
 
 namespace std {
-template <> struct hash<gordian::ModuleRef> : gordian::ModuleRef::Hash {};
+template <> struct hash<database::ModuleRef> : database::ModuleRef::Hash {};
 } // namespace std

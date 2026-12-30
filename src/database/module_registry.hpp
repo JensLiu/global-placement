@@ -10,7 +10,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace gordian {
+namespace database {
 
 // Owns registered wrapper values, not OpenDB objects. Recollecting invalidates
 // pointers/references into this registry; rebuild regions and extracted
@@ -185,4 +185,4 @@ private:
   bool collected__ = false;
 };
 
-} // namespace gordian
+} // namespace database

@@ -2,9 +2,10 @@
 
 #include "database/module_registry.hpp"
 #include "gordian/constraint_system.hpp"
-#include "gordian/region.hpp"
+#include "database/region.hpp"
 
 namespace gordian {
+using namespace database;
 
 class ConstraintSystemBuilder {
 public:
