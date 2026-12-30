@@ -65,11 +65,10 @@ void Tracer::sample_rbsm(const database::ModuleRegistry &registry,
         if (j <= i)
           continue;
         const auto b = registry.at(j)->get_bbox().value();
-        const double w = std::min(a.xmax, b.xmax) - std::max(a.xmin, b.xmin);
-        const double h = std::min(a.ymax, b.ymax) - std::max(a.ymin, b.ymin);
-        if (w > 0 && h > 0) {
+        const double area = rbsm::intersection_area(a, b);
+        if (area > 0) {
           ++stats.overlapping_pairs;
-          stats.pair_area_um2 += w * h;
+          stats.pair_area_um2 += area;
         }
       }
     }

@@ -2,6 +2,7 @@
 
 #include "database/module_ref.h"
 #include "database/module_registry.h"
+#include "rbsm/net_sampler.hpp"
 #include "rbsm/spatial_index.hpp"
 #include "tracer/placement_tracer.hpp"
 
@@ -10,31 +11,45 @@
 #include <cmath>
 #include <functional>
 #include <map>
+#include <numbers>
+#include <optional>
 #include <random>
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
+// Equations (15)–(16), p. 872: signed ratios for both penalties.
+// This switch concerns the weights only, not the stochastic extensions.
+#define RBSM_PAPER
 
 namespace rbsm {
 using namespace database;
 
 class Solver {
 public:
-  explicit Solver(ModuleRegistry &registry)
-      : registry__(registry), spatial_index__(registry) {}
+  explicit Solver(ModuleRegistry &registry, double mean_field_alpha = 5.0)
+      : registry__(registry), spatial_index__(registry),
+        mean_field_alpha__(mean_field_alpha) {
+    if (!std::isfinite(mean_field_alpha) || mean_field_alpha < 0) {
+      throw std::invalid_argument(
+          "Mean-field coefficient must be finite and nonnegative");
+    }
+  }
 
   struct PassResult {
     double val = 0;
     std::vector<double> dx, dy; // Movable IDs only, including zero derivatives.
   };
 
-  auto hpwl_subpass() const -> PassResult {
+  auto hpwl_subpass(const NetBatch *batch = nullptr) const -> PassResult {
     std::vector<double> dx, dy;
     dx.resize(registry__.movable_count());
     dy.resize(registry__.movable_count());
     double output = 0;
 
-    for (const auto &net : registry__.nets()) {
+    const auto count = batch ? batch->nets.size() : registry__.nets().size();
+    for (size_t k = 0; k < count; ++k) {
+      const auto &net = registry__.net(batch ? batch->nets[k] : k);
       if (net.modules().size() < 2) {
         continue;
       }
@@ -195,6 +210,8 @@ private:
       return std::abs(numerator / denominator);
 #endif
     };
+    // The paper does not define division by a zero component. Omit that
+    // direction rather than letting an artificial zero mask a negative ratio.
     assert(diff.dx != 0 || diff.dy != 0);
     if (diff.dx == 0)
       return std::ceil(ratio(dL_dy, diff.dy));
@@ -214,12 +231,14 @@ public:
     return gamma;
   }
 
-  auto boundary_subpass(const std::vector<double> &gamma) const -> PassResult {
+  auto boundary_subpass(const std::vector<double> &gamma,
+                        const NetBatch *batch = nullptr) const -> PassResult {
     PassResult result;
     result.dx.resize(registry__.movable_count());
     result.dy.resize(registry__.movable_count());
     for (const auto &module : registry__.movable_modules()) {
       const auto id = module.get_id();
+      if (batch && !batch->active[id]) continue;
       const auto diff = boundary_diff(module);
       result.val += gamma[id] * diff.val;
       result.dx[id] = gamma[id] * diff.dx;
@@ -250,14 +269,16 @@ public:
     return gamma;
   }
 
-  auto overlap_subpass(const OverlapGamma &gamma) -> PassResult {
-    // Update the neighbours, not their outer-iteration weights.
-    spatial_index__.build();
+  auto overlap_subpass(const OverlapGamma &gamma,
+                       const NetBatch *batch = nullptr) -> PassResult {
+    // Only batch members interact, but fixed obstacles are always present.
+    spatial_index__.build(batch ? &batch->active : nullptr);
     PassResult result;
     result.dx.resize(registry__.movable_count());
     result.dy.resize(registry__.movable_count());
     for (const auto &mi : registry__.movable_modules()) {
       const auto i = mi.get_id();
+      if (batch && !batch->active[i]) continue;
       for (const auto j : spatial_index__.overlaps(i)) {
         if (j <= i) {
           continue;
@@ -277,33 +298,90 @@ public:
     return result;
   }
 
-  void update_positions(const PassResult &pass, const double learning_rate) {
+  // Section 3.1.3: the mean is over all physical blocks, not the sampled
+  // owners or the die centre. Only active coordinates are optimisation variables.
+  void add_mean_field(PassResult &wire, const NetBatch *batch = nullptr) const {
+    double mx = 0, my = 0;
+    size_t count = 0;
+    for (const auto &module : registry__.modules()) {
+      if (module.is_virtual()) continue;
+      mx += module.get_x();
+      my += module.get_y();
+      ++count;
+    }
+    if (count == 0) return;
+    mx /= count;
+    my /= count;
+    for (const auto &module : registry__.modules()) {
+      if (module.is_virtual()) continue;
+      const auto i = module.get_id();
+      const double x = module.get_x() - mx, y = module.get_y() - my;
+      wire.val += mean_field_alpha__ * (x * x + y * y);
+      if (registry__.is_movable(i) && (!batch || batch->active[i])) {
+        // The derivative through the mean cancels since deviations sum to zero.
+        wire.dx[i] += 2 * mean_field_alpha__ * x;
+        wire.dy[i] += 2 * mean_field_alpha__ * y;
+      }
+    }
+  }
+
+  // Algorithm 2: one norm over the entire active gradient, fresh noise
+  // for each half-step. k is the one-based global inner step.
+  static void perturb(PassResult &pass, const NetBatch &batch, size_t k,
+                      std::mt19937 &rng) {
+    assert(k > 0);
+    double squared_norm = 0;
+    for (size_t i = 0; i < batch.active.size(); ++i) {
+      if (!batch.active[i]) continue;
+      squared_norm += pass.dx[i] * pass.dx[i] + pass.dy[i] * pass.dy[i];
+    }
+    const double step = static_cast<double>(k);
+    const double scale = 0.2 * std::sqrt(squared_norm) / (step * step * step);
+    if (scale == 0) return;
+    std::normal_distribution<double> noise;
+    for (size_t i = 0; i < batch.active.size(); ++i) {
+      if (!batch.active[i]) continue;
+      pass.dx[i] += scale * noise(rng);
+      pass.dy[i] += scale * noise(rng);
+    }
+  }
+
+  void update_positions(const PassResult &pass, const double learning_rate,
+                        const NetBatch *batch = nullptr) {
     for (const auto &module : registry__.movable_modules()) {
       const auto id = module.get_id();
+      if (batch && !batch->active[id]) continue;
       const auto [x, y] = module.get_xy();
       registry__.place_module(id, x - learning_rate * pass.dx[id],
                               y - learning_rate * pass.dy[id]);
     }
   }
 
-  void pass(const double learning_rate) {
-    auto hpwl = hpwl_subpass();
-    const auto gamma_i = boundary_gamma(hpwl);
-    const auto gamma_ij = overlap_gamma(hpwl);
+  void pass(double learning_rate, const std::optional<NetSampler> &sampler,
+            std::mt19937 &rng, std::mt19937 &noise_rng, size_t outer,
+            const PassResult &full_hpwl) {
+    // Equations (15)–(16) use pure HPWL, without regularisation or noise.
+    const auto gamma_i = boundary_gamma(full_hpwl);
+    const auto gamma_ij = overlap_gamma(full_hpwl);
     for (size_t step = 0; step < n_steps; step++) {
-      if (step != 0) {
-        hpwl = hpwl_subpass();
-      }
-      update_positions(hpwl, learning_rate);
+      NetBatch sampled;
+      if (sampler) sampled = sampler->draw(rng);
+      const auto *batch = sampler ? &sampled : nullptr;
+      const auto k = outer * n_steps + step + 1;
+      auto wire = !batch && step == 0 ? full_hpwl : hpwl_subpass(batch);
+      add_mean_field(wire, batch);
+      if (batch) perturb(wire, *batch, k, noise_rng);
+      update_positions(wire, learning_rate, batch);
 
-      auto penalties = boundary_subpass(gamma_i);
-      const auto overlap = overlap_subpass(gamma_ij);
+      auto penalties = boundary_subpass(gamma_i, batch);
+      const auto overlap = overlap_subpass(gamma_ij, batch);
       penalties.val += overlap.val;
       for (size_t i = 0; i < registry__.movable_count(); i++) {
         penalties.dx[i] += overlap.dx[i];
         penalties.dy[i] += overlap.dy[i];
       }
-      update_positions(penalties, learning_rate);
+      if (batch) perturb(penalties, *batch, k, noise_rng);
+      update_positions(penalties, learning_rate, batch);
     }
   }
 
@@ -317,14 +395,61 @@ public:
     }
   }
 
-  void run() {
+  auto converged(double previous_hpwl, double current_hpwl) -> bool {
+    // Algorithm 3 uses the new wirelength as the denominator.
+    const bool stable = current_hpwl == 0
+                            ? previous_hpwl == 0
+                            : std::abs(previous_hpwl / current_hpwl - 1) < 1e-4;
+    if (!stable) return false;
+
+    // Full placement, not the last batch. Count each intersection once.
+    double total = 0, overlap = 0;
+    for (const auto &module : registry__.modules()) {
+      if (!module.is_virtual()) total += module.get_area();
+    }
+    if (total == 0) return true;
+    spatial_index__.build();
+    for (const auto &mi : registry__.movable_modules()) {
+      const auto i = mi.get_id();
+      const auto a = mi.get_bbox().value();
+      for (auto j : spatial_index__.overlaps(i)) {
+        if (j > i) {
+          overlap += intersection_area(a, registry__.at(j)->get_bbox().value());
+          if (overlap >= 0.02 * total) return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  enum class Mode { FullBatch, Stochastic };
+
+  void run(double temperature = 1.0, Mode mode = Mode::FullBatch) {
+    // FullBatch keeps the mean field but disables both sampling and noise.
+    std::optional<NetSampler> sampler;
+    if (mode == Mode::Stochastic) sampler.emplace(registry__, temperature);
+    std::mt19937 rng(68), noise_rng(69);
     random_initialise();
-    const double &lr0 = learning_rate_0;
-    double lr = lr0;
     gordian::tracer::Tracer trace;
+    trace.sample_rbsm(registry__, 0, "input");
+    auto hpwl = hpwl_subpass();
+    double lr = learning_rate_0;
+    std::vector<std::pair<double, double>> previous(registry__.movable_count());
     for (size_t i = 0; i < max_iters; i++) {
-      pass(lr);
-      lr = lr0 * (1 + cos(std::numbers::pi * i / max_iters)) / 2;
+      for (const auto &module : registry__.movable_modules()) {
+        previous[module.get_id()] = module.get_xy();
+      }
+      pass(lr, sampler, rng, noise_rng, i, hpwl);
+      auto next = hpwl_subpass();
+      if (converged(hpwl.val, next.val)) {
+        // Algorithm 3, line 20 returns z_k, not the trial z_{k+1}.
+        for (size_t id = 0; id < previous.size(); ++id) {
+          registry__.place_module(id, previous[id].first, previous[id].second);
+        }
+        break;
+      }
+      hpwl = std::move(next);
+      lr = learning_rate_0 * (1 + std::cos(std::numbers::pi * i / max_iters)) / 2;
       trace.sample_rbsm(registry__, i + 1, "outer");
     }
   }
@@ -332,6 +457,7 @@ public:
 private:
   ModuleRegistry &registry__;
   SpatialIndex spatial_index__;
+  const double mean_field_alpha__;
   const double gamma_0 = 1000;
   const size_t n_steps = 25;
   const double learning_rate_0 = 0.1;
