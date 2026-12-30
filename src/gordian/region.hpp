@@ -11,7 +11,7 @@
 #include <span>
 #include <stdexcept>
 
-namespace database {
+namespace gordian {
 
 struct SlicingTreeNode {};
 struct SlicingTree {};
@@ -247,4 +247,4 @@ private:
   double skip_partition_when_n_modules_below__ = 3;
 };
 
-} // namespace database
+} // namespace gordian

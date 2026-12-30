@@ -2,7 +2,7 @@
 
 #include "database/module_ref.hpp"
 
-namespace database {
+namespace gordian {
 
 class PinRef {
 public:
@@ -56,4 +56,4 @@ private:
   std::pair<double, double> offset__;
 };
 
-} // namespace database
+} // namespace gordian

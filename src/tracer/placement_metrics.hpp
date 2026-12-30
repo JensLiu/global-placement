@@ -20,7 +20,6 @@
 #include <vector>
 
 namespace gordian::tracer {
-using namespace database;
 
 struct MetricsConfig {
   double bin_rows = 4.0;       // density bin side, in row heights

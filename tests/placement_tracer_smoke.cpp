@@ -59,12 +59,12 @@ int main(int argc, char **argv) {
     auto *pin = odb::dbBPin::create(term);
     odb::dbBox::create(pin, layer, 0, 300, 4, 304);
     pin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
-    database::ModuleRegistry registry;
-    registry.collect(block, database::IoMode::FIXED);
+    gordian::ModuleRegistry registry;
+    registry.collect(block, gordian::IoMode::FIXED);
     require(registry.size() == 4 && registry.movable_count() == 2, "fixture counts");
     const auto original_centre = registry.at(0)->get_xy();
     const auto original_box = a->getBBox()->getBox();
-    std::vector<database::Region> regions(2);
+    std::vector<gordian::Region> regions(2);
     regions[0].x_min = 0; regions[0].y_min = 0;
     regions[0].x_max = 500; regions[0].y_max = 1000;
     regions[1].x_min = 500; regions[1].y_min = 0;
@@ -72,7 +72,7 @@ int main(int argc, char **argv) {
     regions[0].movable_modules.push_back(registry.at(0));
     regions[1].movable_modules.push_back(registry.at(1));
     // Debug identities: the root (ID 0) is split vertically at x = 500.
-    database::Region root{{registry.at(0), registry.at(1)}, 0, 0, 1000, 1000};
+    gordian::Region root{{registry.at(0), registry.at(1)}, 0, 0, 1000, 1000};
     trace::Tracer stamper; // GP_TRACE_DIR unset: stamps IDs, records nothing
     unsetenv("GP_TRACE_DIR");
     stamper.record_split(root, regions[0], regions[1], true);

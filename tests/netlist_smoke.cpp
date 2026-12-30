@@ -42,9 +42,9 @@ struct Expected {
 
 // Checks every net of the block. Nets missing from `expected` must be skipped,
 // so they take no number.
-auto matches(odb::dbBlock *block, database::IoMode mode,
+auto matches(odb::dbBlock *block, gordian::IoMode mode,
              const std::map<std::string, Expected> &expected) -> bool {
-  database::ModuleRegistry registry;
+  gordian::ModuleRegistry registry;
   registry.collect(block, mode);
   const auto netlist = mincut::build_netlist(block, registry);
   if (netlist.graph.n_cells() != registry.n_movable_modules() ||
@@ -158,11 +158,11 @@ int main() {
       {"same_cell_twice", {{c}, {{32, 42}}}},
       {"io_with_two_pins", {{e}, {}}},
       {"empty", {{}, {}}}};
-  bool ok = check(matches(block, database::IoMode::FIXED, expected),
+  bool ok = check(matches(block, gordian::IoMode::FIXED, expected),
                   "netlist with IOs");
 
   expected["signal"].pins = {{38, 46}};
-  ok = check(matches(block, database::IoMode::SKIP, expected),
+  ok = check(matches(block, gordian::IoMode::SKIP, expected),
              "netlist without IOs") && ok;
 
   std::cout << (ok ? "PASS\n" : "FAIL\n");

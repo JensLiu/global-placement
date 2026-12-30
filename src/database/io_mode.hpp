@@ -1,7 +1,7 @@
 #pragma once
 
-namespace database {
+namespace gordian {
 
 enum class IoMode { SKIP, FIXED };
 
-} // namespace database
+} // namespace gordian

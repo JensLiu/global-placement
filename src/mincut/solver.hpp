@@ -1,9 +1,9 @@
 #pragma once
 
-#include "database/core_region.hpp"
-#include "database/input_checks.hpp"
 #include "database/io_mode.hpp"
 #include "database/module_registry.hpp"
+#include "gordian/core_region.hpp"
+#include "gordian/solver.hpp"
 #include "mincut/make_slot_grid.hpp"
 #include "mincut/netlist.hpp"
 #include "mincut/partition.hpp"
@@ -18,11 +18,11 @@ enum class CutOrder { Quadrature, SliceBisection };
 
 class Solver {
 public:
-  Solver(odb::dbBlock *block, database::IoMode io_mode,
+  Solver(odb::dbBlock *block, gordian::IoMode io_mode,
          CutOrder order = CutOrder::Quadrature,
          Partitioner partitioner = Partitioner::FM)
       : block__(block), order__(order), partitioner__(partitioner) {
-    if (!database::input_validity_checker__(block))
+    if (!gordian::Solver::input_validity_checker__(block))
       throw std::runtime_error("Unsupported input");
     registry__.collect(block, io_mode);
   }
@@ -33,7 +33,7 @@ public:
         (*block__->getRows().begin())->getSite()->getHeight();
 
     // chip area and macros
-    auto chip = database::make_core_region(block__, registry__);
+    auto chip = gordian::make_core_region(block__, registry__);
 
     auto grid = make_slot_grid(chip, n_cells, row_height);
 
@@ -50,7 +50,7 @@ public:
     }
   }
 
-  auto registry() const -> const database::ModuleRegistry & {
+  auto registry() const -> const gordian::ModuleRegistry & {
     return registry__;
   }
 
@@ -58,6 +58,6 @@ private:
   odb::dbBlock *block__;
   CutOrder order__;
   Partitioner partitioner__;
-  database::ModuleRegistry registry__;
+  gordian::ModuleRegistry registry__;
 };
 } // namespace mincut

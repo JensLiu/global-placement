@@ -1,7 +1,6 @@
 #pragma once
 
 #include "commmon.h"
-#include "database/input_checks.hpp"
 #include "database/module_registry.hpp"
 #include "database/pin_ref.hpp"
 #include "gordian/movable_system.hpp"
@@ -13,7 +12,6 @@
 #include <tuple>
 
 namespace gordian {
-using namespace database;
 
 class GlobalParameterBuilder {
 private:
@@ -329,6 +327,24 @@ private:
     result.by = full.by.head(m) + C_mf * yf;
     result.C.makeCompressed();
     return result;
+  }
+
+public:
+  // The solver's net filter. Public so that evaluation code (the tracer's
+  // metrics) can report on exactly the nets the solver models.
+  static auto include_net__(const odb::dbNet *net) -> bool {
+    switch (net->getSigType().getValue()) {
+    case odb::dbSigType::POWER:
+    case odb::dbSigType::GROUND:
+    case odb::dbSigType::CLOCK:
+    case odb::dbSigType::RESET:
+      return false;
+    default:
+      break;
+    }
+    const std::string name = net->getName();
+    return name != "clk_i" && name != "rst_i" &&
+           net->getITerms().size() <= 1000;
   }
 };
 

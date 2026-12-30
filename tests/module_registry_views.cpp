@@ -22,12 +22,12 @@ void require_throws(F &&action) {
   }
   require(rejected);
 }
-void check(const database::ModuleRegistry &registry, std::size_t movable,
+void check(const gordian::ModuleRegistry &registry, std::size_t movable,
            std::size_t fixed) {
   const auto m = registry.movable_modules();
   const auto f = registry.fixed_modules();
   static_assert(std::is_same_v<decltype(m)::element_type,
-                               const database::ModuleRef>);
+                               const gordian::ModuleRef>);
   require(m.size() == movable && f.size() == fixed);
   std::size_t id = 0;
   for (const auto &module : m) {
@@ -44,15 +44,15 @@ void check(const database::ModuleRegistry &registry, std::size_t movable,
 } // namespace
 
 int main() {
-  database::ModuleRegistry registry;
+  gordian::ModuleRegistry registry;
   static_assert(std::is_same_v<decltype(registry.at(0)),
-                               const database::ModuleRef *>);
+                               const gordian::ModuleRef *>);
   static_assert(std::is_same_v<decltype(registry.get_module(0)),
-                               const database::ModuleRef *>);
+                               const gordian::ModuleRef *>);
   static_assert(std::is_same_v<decltype(registry.from_inst(nullptr)),
-                               const database::ModuleRef *>);
+                               const gordian::ModuleRef *>);
   static_assert(std::is_same_v<decltype(registry.from_bterm(nullptr)),
-                               const database::ModuleRef *>);
+                               const gordian::ModuleRef *>);
   require_throws<std::logic_error>([&] { (void)registry.at(0); });
   require_throws<std::logic_error>([&] { (void)registry.get_module(0); });
   require_throws<std::logic_error>([&] { (void)registry.from_inst(nullptr); });
@@ -76,7 +76,7 @@ int main() {
   auto *lib = odb::dbLib::create(db.get(), "lib", tech);
   auto *chip = odb::dbChip::create(db.get(), tech);
   auto *block = odb::dbBlock::create(chip, "test");
-  registry.collect(block, database::IoMode::SKIP);
+  registry.collect(block, gordian::IoMode::SKIP);
   check(registry, 0, 0);
   require_throws<std::out_of_range>([&] { (void)registry.at(0); });
   require_throws<std::out_of_range>([&] { (void)registry.get_module(0); });
@@ -91,7 +91,7 @@ int main() {
   auto *inst = odb::dbInst::create(block, master, "instance");
   inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
   require_throws<std::out_of_range>([&] { (void)registry.from_inst(inst); });
-  registry.collect(block, database::IoMode::SKIP);
+  registry.collect(block, gordian::IoMode::SKIP);
   check(registry, 1, 0);
   const auto *module = registry.from_inst(inst);
   require(module == registry.at(0) && module == registry.get_module(0));
@@ -103,15 +103,15 @@ int main() {
   auto *pin = odb::dbBPin::create(term);
   odb::dbBox::create(pin, layer, 100, 100, 102, 102);
   pin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
-  registry.collect(block, database::IoMode::FIXED);
+  registry.collect(block, gordian::IoMode::FIXED);
   check(registry, 1, 1);
   require(&registry.fixed_modules().front() == registry.from_bterm(term));
 
   inst->setPlacementStatus(odb::dbPlacementStatus::LOCKED);
   check(registry, 1, 1); // Views follow collected mobility, not live DB status.
-  registry.collect(block, database::IoMode::FIXED);
+  registry.collect(block, gordian::IoMode::FIXED);
   check(registry, 0, 2);
   require(&registry.fixed_modules().front() == registry.from_inst(inst));
-  registry.collect(block, database::IoMode::SKIP);
+  registry.collect(block, gordian::IoMode::SKIP);
   check(registry, 0, 1);
 }
