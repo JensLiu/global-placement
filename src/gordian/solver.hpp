@@ -1,6 +1,7 @@
 #pragma once
 
 #include "commmon.h"
+#include "gordian/core_region.hpp"
 #include "odb/db.h"
 
 #include "database/module_ref.hpp"
@@ -67,30 +68,7 @@ public:
   }
 
   void initial_partition__() {
-    Region region;
-    for (const auto &module : module_registry__.get_movable_modules()) {
-      region.movable_modules.push_back(&module);
-    }
-    const auto core_area = block__->getCoreArea();
-    region.x_min = core_area.xMin();
-    region.y_min = core_area.yMin();
-    region.x_max = core_area.xMax();
-    region.y_max = core_area.yMax();
-#ifdef GORDIAN_MACRO_AWARE
-    // Macros and other fixed instances occupy space cells cannot use.
-    Vector<Obstacle> fixed_footprints;
-    for (auto *inst : block__->getInsts()) {
-      const auto id = module_registry__.from_inst(inst)->get_id();
-      if (module_registry__.is_fixed(id)) {
-        const auto box = inst->getBBox()->getBox();
-        fixed_footprints.push_back(
-            {static_cast<double>(box.xMin()), static_cast<double>(box.yMin()),
-             static_cast<double>(box.xMax()), static_cast<double>(box.yMax())});
-      }
-    }
-    region.clip_obstacles_from(fixed_footprints);
-#endif
-    regions__ = {region};
+    regions__ = {make_core_region(block__, module_registry__)};
   }
 
   // TODO: remove this interface
