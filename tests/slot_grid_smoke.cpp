@@ -138,6 +138,9 @@ int main() {
                  near(shifted.line_position(0, false), 50) && // bottom edge
                  near(shifted.line_position(8, true), 130),   // right edge
              "line_position") && ok;
+  const auto all = chip.whole();
+  ok = check(all.col0 == 0 && all.col1 == 8 && all.row0 == 0 && all.row1 == 4,
+             "whole") && ok;
 
   // A macro over x = 10..20, y = 0..4.
   ok = check(near(chip.covered(2, 0, 10, 0, 20, 4), 1.0 / 3) && // left edge

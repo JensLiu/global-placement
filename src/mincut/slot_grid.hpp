@@ -27,6 +27,8 @@ public:
   auto covered(std::size_t col, std::size_t row, double x0, double y0,
                double x1, double y1) const -> double;
   auto line_position(std::size_t line, bool vertical) const -> double;
+  // return all slots of the grid
+  auto whole() const -> SlotRange;
 
 private:
   Vector<bool> blocked__; // n_cols x n_rows slots, row by row
@@ -118,6 +120,10 @@ inline auto SlotGrid::line_position(std::size_t line, bool vertical) const
     -> double {
   double res = vertical ? x_min__ + line * slot_w__ : y_min__ + line * slot_h__;
   return res;
+}
+
+inline auto SlotGrid::whole() const -> SlotRange {
+  return {0, n_cols__, 0, n_rows__};
 }
 
 } // namespace mincut
