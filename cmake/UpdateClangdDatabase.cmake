@@ -1,0 +1,32 @@
+# Keep an editor-only database containing the application's real compile command.
+# CMake generates the full database before this build-time script runs.
+file(READ "${GP_BUILD_DIR}/compile_commands.json" database)
+string(JSON count LENGTH "${database}")
+set(application "${GP_SOURCE_DIR}/src/main.cpp")
+set(command "")
+
+if(count GREATER 0)
+  math(EXPR last "${count} - 1")
+  foreach(index RANGE ${last})
+    string(JSON source GET "${database}" ${index} file)
+    if(source STREQUAL application)
+      string(JSON command GET "${database}" ${index})
+      break()
+    endif()
+  endforeach()
+endif()
+
+if(command STREQUAL "")
+  message(FATAL_ERROR "No application compile command found for ${application}")
+endif()
+
+set(output "${GP_BUILD_DIR}/clangd/compile_commands.json")
+set(content "[\n${command}\n]\n")
+set(previous "")
+if(EXISTS "${output}")
+  file(READ "${output}" previous)
+endif()
+if(NOT content STREQUAL previous)
+  file(MAKE_DIRECTORY "${GP_BUILD_DIR}/clangd")
+  file(WRITE "${output}" "${content}")
+endif()
