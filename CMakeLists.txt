@@ -99,6 +99,12 @@ if(BUILD_TESTING)
   target_compile_options(gkl_smoke PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME gkl_smoke COMMAND gkl_smoke)
 
+  add_executable(fm_smoke tests/fm_smoke.cpp)
+  target_include_directories(fm_smoke PRIVATE src)
+  target_link_libraries(fm_smoke PRIVATE Eigen3::Eigen)
+  target_compile_options(fm_smoke PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME fm_smoke COMMAND fm_smoke)
+
   add_executable(slot_grid_smoke tests/slot_grid_smoke.cpp)
   target_include_directories(slot_grid_smoke PRIVATE src)
   target_link_libraries(slot_grid_smoke PRIVATE Eigen3::Eigen)
