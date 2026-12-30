@@ -99,6 +99,12 @@ if(BUILD_TESTING)
   target_compile_options(slot_grid_smoke PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME slot_grid_smoke COMMAND slot_grid_smoke)
 
+  add_executable(block_smoke tests/block_smoke.cpp)
+  target_include_directories(block_smoke PRIVATE src)
+  target_link_libraries(block_smoke PRIVATE Eigen3::Eigen)
+  target_compile_options(block_smoke PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME block_smoke COMMAND block_smoke)
+
   add_executable(make_slot_grid_smoke tests/make_slot_grid_smoke.cpp)
   target_include_directories(make_slot_grid_smoke PRIVATE src)
   target_link_libraries(make_slot_grid_smoke PRIVATE opendb_core Eigen3::Eigen)
