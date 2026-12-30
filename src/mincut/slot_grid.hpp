@@ -26,6 +26,7 @@ public:
   // fraction of slot covered by the rectangle [x0, x1] x [y0, y1]
   auto covered(std::size_t col, std::size_t row, double x0, double y0,
                double x1, double y1) const -> double;
+  auto line_position(std::size_t line, bool vertical) const -> double;
 
 private:
   Vector<bool> blocked__; // n_cols x n_rows slots, row by row
@@ -111,4 +112,12 @@ inline auto SlotGrid::covered(std::size_t col, std::size_t row, double x0,
 
   return shared_area / slot_area;
 }
+
+// coordinate of a cut line
+inline auto SlotGrid::line_position(std::size_t line, bool vertical) const
+    -> double {
+  double res = vertical ? x_min__ + line * slot_w__ : y_min__ + line * slot_h__;
+  return res;
+}
+
 } // namespace mincut
