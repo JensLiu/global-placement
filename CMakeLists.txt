@@ -38,6 +38,10 @@ target_include_directories(odb_hello PRIVATE src)
 target_link_libraries(odb_hello PRIVATE opendb_core Eigen3::Eigen placement_json placement_tracer placement_openmp)
 target_compile_options(odb_hello PRIVATE -Wall -Wextra -Wpedantic)
 
+add_executable(rbsm_trial EXCLUDE_FROM_ALL tests/rbsm_trial.cpp)
+target_link_libraries(rbsm_trial PRIVATE placement_tracer placement_boost_headers)
+target_compile_options(rbsm_trial PRIVATE -Wall -Wextra -Wpedantic)
+
 # Give standalone first-party headers the application's exact compiler flags.
 # Keep the full compilation database unchanged for normal source-file tooling.
 # Rebuild a run's global_placement.odb from its trace (make bench-run).

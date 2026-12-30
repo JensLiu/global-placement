@@ -270,7 +270,8 @@ public:
   }
 
   auto overlap_subpass(const OverlapGamma &gamma,
-                       const NetBatch *batch = nullptr) -> PassResult {
+                       const NetBatch *batch = nullptr,
+                       double fallback = gamma_0) -> PassResult {
     // Only batch members interact, but fixed obstacles are always present.
     spatial_index__.build(batch ? &batch->active : nullptr);
     PassResult result;
@@ -285,7 +286,7 @@ public:
         }
         const auto diff = overlap_diff(mi, *registry__.at(j));
         const auto it = gamma.find({i, j});
-        const double weight = it == gamma.end() ? gamma_0 : it->second;
+        const double weight = it == gamma.end() ? fallback : it->second;
         result.val += weight * diff.val;
         result.dx[i] += weight * diff.dx;
         result.dy[i] += weight * diff.dy;
@@ -458,7 +459,7 @@ private:
   ModuleRegistry &registry__;
   SpatialIndex spatial_index__;
   const double mean_field_alpha__;
-  const double gamma_0 = 1000;
+  static constexpr double gamma_0 = 1000;
   const size_t n_steps = 25;
   const double learning_rate_0 = 0.1;
   const size_t max_iters = 1000;

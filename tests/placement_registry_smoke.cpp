@@ -198,6 +198,10 @@ int main() {
   registry.place_module(ma, 200, 205);
   registry.place_module(mb, 600, 205);
   registry.place_module(mc, 205, 205);
+  const auto trial_pair = solver.overlap_subpass(pairs, nullptr, 200000);
+  require(trial_pair.val == 100000 && trial_pair.dx[ma] == 20000 &&
+              trial_pair.dx[mc] == -20000,
+          "trial weight must scale both the pair loss and its derivatives");
   const auto new_pair = solver.overlap_subpass(pairs);
   require(new_pair.val == 500 && new_pair.dx[ma] == 100 &&
               new_pair.dx[mc] == -100 && new_pair.dx[mb] == 0,
