@@ -1,5 +1,7 @@
 #include "gordian/constraint_system_builder.hpp"
 #include "gordian/constraint_system_solver.hpp"
+#include "odb/db.h"
+#include "placement_row.h"
 #include "utl/Logger.h"
 
 #include <cmath>
@@ -15,7 +17,7 @@ void near(double error, double scale, const char *message) {
   require(std::isfinite(error) && error < 1e-7 * (1 + scale), message);
 }
 
-void verify(const gordian::ModuleRegistry &registry,
+void verify(const database::ModuleRegistry &registry,
             const std::vector<gordian::Region> &regions,
             const gordian::MovableSystem &parameters) {
   const auto m = static_cast<Eigen::Index>(registry.movable_count());
@@ -83,8 +85,9 @@ int main() {
   auto *lib = odb::dbLib::create(db.get(), "lib", tech);
   auto *chip = odb::dbChip::create(db.get(), tech);
   auto *block = odb::dbBlock::create(chip, "test");
-  gordian::ModuleRegistry registry;
-  registry.collect(block, gordian::IoMode::SKIP);
+  add_placement_row(block, lib);
+  database::ModuleRegistry registry;
+  registry.collect(block, database::IoMode::SKIP);
   gordian::MovableSystem empty;
   empty.C.resize(0,0); empty.bx.resize(0); empty.by.resize(0);
   verify(registry, {}, empty);
@@ -97,7 +100,7 @@ int main() {
     inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
     instances.push_back(inst);
   }
-  registry.collect(block, gordian::IoMode::SKIP);
+  registry.collect(block, database::IoMode::SKIP);
   auto region = [&](std::initializer_list<int> ids, double x, double y) {
     gordian::Region r;
     for (int id : ids) r.movable_modules.push_back(registry.from_inst(instances[id]));

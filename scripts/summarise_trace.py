@@ -155,11 +155,47 @@ def plot(traces, output: Path, target):
     plt.close(fig)
 
 
+def rbsm_report(name, frames, output):
+    """Distinguish module-centre wirelength from the tracer's pin HPWL."""
+    rows = [f["rbsm"] for f in frames]
+    print("  Step   Stage      Centre HPWL (µm)    Pairs   Pair area (µm²)    Outside core")
+    for r in rows:
+        print(f"{r['step']:6}   {r['stage']:8} {r['centre_hpwl_um']:16,.3f} "
+              f"{r['overlapping_pairs']:8,} {r['pair_area_um2']:16,.3f} {r['outside_core']:12,}")
+    if not output:
+        return
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    fig, axes = plt.subplots(2, 2, figsize=(12, 7), layout="constrained")
+    fig.suptitle(f"{name} — RBSM, before and after each update", fontsize=15)
+    for ax, (key, title) in zip(axes.flat, [
+            ("centre_hpwl_um", "Module-centre HPWL (µm)"),
+            ("pair_area_um2", "Sum of pair intersection areas (µm²)"),
+            ("overlapping_pairs", "Overlapping module pairs"),
+            ("outside_core", "Movable footprints outside the core")]):
+        x = [r["step"] - (0.5 if r["stage"] == "hpwl" else 0) for r in rows]
+        y = [r[key] for r in rows]
+        ax.plot(x, y, color="#8895a4", linewidth=1)
+        for stage, label, colour in [("input", "Input", "black"), ("hpwl", "After HPWL", "#0072B2"),
+                                     ("penalty", "After penalty", "#D55E00")]:
+            idx = [i for i, r in enumerate(rows) if r["stage"] == stage]
+            ax.scatter([x[i] for i in idx], [y[i] for i in idx], label=label, color=colour, s=17)
+        ax.set(title=title, xlabel="Step")
+        ax.ticklabel_format(axis="y", useOffset=False, style="plain")
+        ax.grid(alpha=0.2)
+    axes[0, 0].legend(fontsize=8)
+    fig.savefig(output, dpi=140)
+    if output.suffix.lower() != ".pdf":
+        fig.savefig(output.with_suffix(".pdf"))
+    plt.close(fig)
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("traces", nargs="+", type=Path, help="Trace directories")
-    parser.add_argument("--plot", type=Path, help="Save a six-panel metrics dashboard to this image")
+    parser.add_argument("--plot", type=Path, help="Save the metrics dashboard to this image")
     parser.add_argument("--at-overflow", type=float, default=0.10,
                         help="Overflow at which runs are compared (fraction, default 0.10)")
     args = parser.parse_args(argv)
@@ -172,6 +208,11 @@ def main(argv=None):
             print(f"\n{directory}  ({header['run_id']})")
             print(f"  density bins {header['density']['bin_um']:.2f} µm, "
                   f"target {header['density']['target']:.2f}")
+            if solves and "rbsm" in solves[0]:
+                rbsm_report(directory.name, solves, args.plot if len(args.traces) == 1 else None)
+                if len(args.traces) == 1:
+                    return
+                continue
             print_table([row(header, header)] + [row(s, header) for s in solves])
             if not objective_monotone(solves):
                 print("  WARNING: objective decreased between solves "

@@ -1,4 +1,6 @@
 #include "tracer/placement_tracer.hpp"
+#include "odb/db.h"
+#include "placement_row.h"
 #include "utl/Logger.h"
 
 #include <boost/json.hpp>
@@ -40,6 +42,7 @@ int main(int argc, char **argv) {
     auto *chip = odb::dbChip::create(db.get(), tech);
     auto *block = odb::dbBlock::create(chip, "trace-test");
     block->setDieArea(odb::Rect(0, 0, 1000, 1000));
+    add_placement_row(block, lib);
     auto *master = odb::dbMaster::create(lib, "cell");
     master->setWidth(20);
     master->setHeight(10);
@@ -59,8 +62,8 @@ int main(int argc, char **argv) {
     auto *pin = odb::dbBPin::create(term);
     odb::dbBox::create(pin, layer, 0, 300, 4, 304);
     pin->setPlacementStatus(odb::dbPlacementStatus::PLACED);
-    gordian::ModuleRegistry registry;
-    registry.collect(block, gordian::IoMode::FIXED);
+    database::ModuleRegistry registry;
+    registry.collect(block, database::IoMode::FIXED);
     require(registry.size() == 4 && registry.movable_count() == 2, "fixture counts");
     const auto original_centre = registry.at(0)->get_xy();
     const auto original_box = a->getBBox()->getBox();
@@ -131,7 +134,7 @@ int main(int argc, char **argv) {
     // Disabled collector must not even validate invalid sampling input.
     unsetenv("GP_TRACE_DIR");
     trace::Tracer disabled;
-    disabled.sample(nullptr, registry, regions, invalid, y);
+    disabled.sample(registry, regions, invalid, y);
     // Enabled wrapper writes one static file and two completed frames.
     const auto collected = directory / "collector";
     setenv("GP_TRACE_DIR", collected.c_str(), 1);
@@ -140,8 +143,8 @@ int main(int argc, char **argv) {
       auto low = regions[0], high = regions[1];
       enabled.record_split(root, low, high, true);
       enabled.record_unsplit(root, false);
-      enabled.sample(block, registry, regions, x, y);
-      enabled.sample(block, registry, regions, x, y);
+      enabled.sample(registry, regions, x, y);
+      enabled.sample(registry, regions, x, y);
     }
     std::ifstream collected_frames(collected / "iterations.jsonl");
     require(bool(std::getline(collected_frames, line)), "collector missing first frame");
@@ -167,10 +170,10 @@ int main(int argc, char **argv) {
     setenv("GP_TRACE_DIR", phased.c_str(), 1);
     {
       trace::Tracer enabled;
-      enabled.sample(block, registry, {root}, x, y);
+      enabled.sample(registry, {root}, x, y);
       auto low = regions[0], high = regions[1];
       enabled.record_split(root, low, high, true);
-      enabled.sample_partition(block, registry, {low, high});
+      enabled.sample_partition(registry, {low, high});
     }
     std::ifstream phased_frames(phased / "iterations.jsonl");
     require(bool(std::getline(phased_frames, line)), "phased solve frame");
@@ -218,11 +221,35 @@ int main(int argc, char **argv) {
               "metrics frame JSON");
     }
     require(!std::getline(metrics, line), "metrics extra line");
+    // RBSM uses a single core region, and distinguishes overlap from touching.
+    const auto rbsm_dir = directory / "rbsm";
+    setenv("GP_TRACE_DIR", rbsm_dir.c_str(), 1);
+    const auto id = registry.from_inst(b)->get_id();
+    const auto saved = registry.at(id)->get_xy();
+    const auto [cx, cy] = registry.from_inst(a)->get_xy();
+    {
+      trace::Tracer sampler;
+      sampler.sample_rbsm(registry, 0, "input");
+      registry.place_module(id, cx, cy);
+      sampler.sample_rbsm(registry, 1, "hpwl");
+      registry.place_module(id, cx + 15, cy);
+      sampler.sample_rbsm(registry, 1, "penalty");
+    }
+    registry.place_module(id, saved.first, saved.second);
+    std::ifstream rbsm_metrics(rbsm_dir / "metrics.jsonl");
+    require(bool(std::getline(rbsm_metrics, line)), "missing RBSM baseline");
+    for (const std::string stage : {"input", "hpwl", "penalty"}) {
+      require(bool(std::getline(rbsm_metrics, line)), "missing RBSM frame");
+      const auto record = json::parse(line).at("rbsm").as_object();
+      require(record.at("stage").as_string() == stage &&
+                  record.at("overlapping_pairs").as_int64() == (stage == "hpwl" ? 1 : 0),
+              "wrong RBSM stage or overlap count");
+    }
     // Existing-directory failure is observational: no throw, no overwrite.
     setenv("GP_TRACE_DIR", directory.c_str(), 1);
     trace::Tracer failed;
-    failed.sample(block, registry, regions, x, y);
-    failed.sample(block, registry, regions, x, y);
+    failed.sample(registry, regions, x, y);
+    failed.sample(registry, regions, x, y);
     unsetenv("GP_TRACE_DIR");
     require(registry.at(0)->get_xy() == original_centre, "collector mutated registry");
     if (argc != 2) std::filesystem::remove_all(directory);

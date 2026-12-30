@@ -219,6 +219,11 @@ def load_frame_metrics(directory: Path, design):
 
 def metrics_label(record):
     """One compact title line from a metrics.jsonl record."""
+    if "rbsm" in record:
+        r = record["rbsm"]
+        return (f"Centre HPWL {r['centre_hpwl_um']:,.2f} µm; "
+                f"{r['overlapping_pairs']:,} overlapping pairs; "
+                f"pair area {r['pair_area_um2']:,.2f} µm²; outside core {r['outside_core']}")
     return (f"HPWL {record['hpwl_um']['all']:,.0f} µm; "
             f"density overflow {100 * record['density']['overflow']:.1f}% "
             f"(bins {record['density']['bin_um']:.1f} µm); off-die {record['outside']['die']}")
@@ -295,6 +300,12 @@ def auto_scale(trace):
 
 def frame_label(frame):
     """Human-readable frame description shared by titles and file names."""
+    if "rbsm" in frame:
+        r = frame["rbsm"]
+        if r["stage"] == "input":
+            return "RBSM input"
+        stage = "HPWL" if r["stage"] == "hpwl" else "penalty"
+        return f"RBSM step {r['step']}, after {stage} update"
     iteration = frame["iteration"]
     if frame["phase"] == "post_partition":
         if iteration is None:
@@ -309,6 +320,8 @@ def frame_stem(index, frame):
     """Image file stem; version 3 names include the phase."""
     if "frame" not in frame:
         return f"iteration-{index:06d}"
+    if "rbsm" in frame:
+        return f"frame-{index:06d}-{frame['rbsm']['stage']}"
     phase = "partition" if frame["phase"] == "post_partition" else "solve"
     return f"frame-{index:06d}-{phase}"
 
