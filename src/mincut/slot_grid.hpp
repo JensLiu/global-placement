@@ -1,5 +1,6 @@
 #pragma once
 #include "commmon.h"
+#include <algorithm>
 #include <cstddef>
 #include <cstdlib>
 #include <iterator>
@@ -14,20 +15,30 @@ struct SlotRange {
 
 class SlotGrid {
 public:
-  SlotGrid(std::size_t n_cols, std::size_t n_rows); // all slots available
-  void block(std::size_t col, std::size_t row);     // mark as unavailable
+  SlotGrid(std::size_t n_cols, std::size_t n_rows, double x_min = 0,
+           double y_min = 0, double slot_w = 1,
+           double slot_h = 1);                  // all slots available
+  void block(std::size_t col, std::size_t row); // mark as unavailable
   auto available(const SlotRange &range) const -> std::size_t; // count
   auto bisect(const SlotRange &range, bool vertical) const
       -> std::optional<std::size_t>;
+  auto slot_centre(std::size_t col, std::size_t row) const -> Pair<double>;
+  // fraction of slot covered by the rectangle [x0, x1] x [y0, y1]
+  auto covered(std::size_t col, std::size_t row, double x0, double y0,
+               double x1, double y1) const -> double;
 
 private:
   Vector<bool> blocked__; // n_cols x n_rows slots, row by row
   std::size_t n_cols__;
   std::size_t n_rows__;
+  double x_min__, y_min__;   // lower left corner of the grid
+  double slot_w__, slot_h__; // size of one slot
 };
 
-inline SlotGrid::SlotGrid(std::size_t n_cols, std::size_t n_rows)
-    : blocked__(n_cols * n_rows), n_cols__(n_cols), n_rows__(n_rows) {}
+inline SlotGrid::SlotGrid(std::size_t n_cols, std::size_t n_rows, double x_min,
+                          double y_min, double slot_w, double slot_h)
+    : blocked__(n_cols * n_rows), n_cols__(n_cols), n_rows__(n_rows),
+      x_min__(x_min), y_min__(y_min), slot_w__(slot_w), slot_h__(slot_h) {}
 
 inline void SlotGrid::block(std::size_t col, std::size_t row) {
   if (col >= n_cols__ || row >= n_rows__)
@@ -75,4 +86,29 @@ inline auto SlotGrid::bisect(const SlotRange &range, bool vertical) const
   return best;
 }
 
+inline auto SlotGrid::slot_centre(std::size_t col, std::size_t row) const
+    -> Pair<double> {
+  double x = x_min__ + (col + 0.5) * slot_w__;
+  double y = y_min__ + (row + 0.5) * slot_h__;
+  return {x, y};
+}
+
+inline auto SlotGrid::covered(std::size_t col, std::size_t row, double x0,
+                              double y0, double x1, double y1) const -> double {
+  double left_edge = x_min__ + col * slot_w__;
+  double right_edge = left_edge + slot_w__;
+  double bottom_edge = y_min__ + row * slot_h__;
+  double top_edge = bottom_edge + slot_h__;
+
+  // no overlap gives a negative length: use 0
+  double shared_width =
+      std::max(0.0, std::min(right_edge, x1) - std::max(left_edge, x0));
+  double shared_height =
+      std::max(0.0, std::min(top_edge, y1) - std::max(bottom_edge, y0));
+
+  double shared_area = shared_width * shared_height;
+  double slot_area = slot_w__ * slot_h__;
+
+  return shared_area / slot_area;
+}
 } // namespace mincut

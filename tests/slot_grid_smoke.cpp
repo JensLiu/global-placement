@@ -1,5 +1,7 @@
-// Tests for the slot grid: counting free slots and choosing a bisection line.
+// Tests for the slot grid: counting free slots, choosing a bisection line, and
+// slot positions and coverage in chip coordinates.
 #include "mincut/slot_grid.hpp"
+#include <cmath>
 #include <cstddef>
 #include <cstdlib>
 #include <iostream>
@@ -15,6 +17,16 @@ auto check(bool ok, const char *name) -> bool {
     std::cout << "failed: " << name << '\n';
   }
   return ok;
+}
+
+auto near(double actual, double expected) -> bool {
+  return std::abs(actual - expected) < 1e-9;
+}
+
+auto centre_is(const SlotGrid &grid, std::size_t col, std::size_t row, double x,
+               double y) -> bool {
+  const auto [actual_x, actual_y] = grid.slot_centre(col, row);
+  return near(actual_x, x) && near(actual_y, y);
 }
 
 auto block_throws(SlotGrid &grid, std::size_t col, std::size_t row) -> bool {
@@ -112,6 +124,32 @@ int main() {
   ok = check(block_throws(grid, 4, 0) && block_throws(grid, 0, 3) &&
                  grid.available({0, 4, 0, 3}) == 10,
              "block outside the grid") && ok;
+
+  // Slots of 3.75 x 2, first at the origin, then with the corner at (100, 50).
+  const SlotGrid chip(8, 4, 0, 0, 3.75, 2);
+  const SlotGrid shifted(8, 4, 100, 50, 3.75, 2);
+  ok = check(centre_is(grid, 0, 0, 0.5, 0.5) && // default: unit slots
+                 centre_is(chip, 2, 0, 9.375, 1) &&
+                 centre_is(shifted, 2, 1, 109.375, 53),
+             "slot_centre") && ok;
+
+  // A macro over x = 10..20, y = 0..4.
+  ok = check(near(chip.covered(2, 0, 10, 0, 20, 4), 1.0 / 3) && // left edge
+                 near(chip.covered(5, 0, 10, 0, 20, 4), 1.0 / 3) && // right edge
+                 near(chip.covered(3, 1, 10, 0, 20, 4), 1),
+             "covered: under the macro") && ok;
+  ok = check(near(chip.covered(0, 0, 10, 0, 20, 4), 0) &&     // left of it
+                 near(chip.covered(3, 2, 10, 0, 20, 4), 0) && // touches its top
+                 // Left of and above: both overlaps are negative, and must not
+                 // multiply to a positive area.
+                 near(chip.covered(0, 3, 10, 0, 20, 4), 0),
+             "covered: outside the macro") && ok;
+  // Slot (0, 0) is 3.75 x 2: a macro inside it, and one over its upper half.
+  ok = check(near(chip.covered(0, 0, 1, 0.5, 2.5, 1.5), 1.5 / 7.5) &&
+                 near(chip.covered(0, 0, -5, 1, 5, 9), 0.5),
+             "covered: partly in both directions") && ok;
+  ok = check(near(shifted.covered(2, 0, 110, 50, 120, 54), 1.0 / 3),
+             "covered: shifted grid") && ok;
 
   std::cout << (ok ? "PASS\n" : "FAIL\n");
   return ok ? 0 : 1;
