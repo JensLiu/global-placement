@@ -15,8 +15,8 @@ void near(double error, double scale, const char *message) {
   require(std::isfinite(error) && error < 1e-7 * (1 + scale), message);
 }
 
-void verify(const gordian::ModuleRegistry &registry,
-            const std::vector<gordian::Region> &regions,
+void verify(const database::ModuleRegistry &registry,
+            const std::vector<database::Region> &regions,
             const gordian::MovableSystem &parameters) {
   const auto m = static_cast<Eigen::Index>(registry.movable_count());
   const auto q = static_cast<Eigen::Index>(regions.size());
@@ -83,8 +83,8 @@ int main() {
   auto *lib = odb::dbLib::create(db.get(), "lib", tech);
   auto *chip = odb::dbChip::create(db.get(), tech);
   auto *block = odb::dbBlock::create(chip, "test");
-  gordian::ModuleRegistry registry;
-  registry.collect(block, gordian::IoMode::SKIP);
+  database::ModuleRegistry registry;
+  registry.collect(block, database::IoMode::SKIP);
   gordian::MovableSystem empty;
   empty.C.resize(0,0); empty.bx.resize(0); empty.by.resize(0);
   verify(registry, {}, empty);
@@ -97,9 +97,9 @@ int main() {
     inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
     instances.push_back(inst);
   }
-  registry.collect(block, gordian::IoMode::SKIP);
+  registry.collect(block, database::IoMode::SKIP);
   auto region = [&](std::initializer_list<int> ids, double x, double y) {
-    gordian::Region r;
+    database::Region r;
     for (int id : ids) r.movable_modules.push_back(registry.from_inst(instances[id]));
     r.x_min=x-1; r.x_max=x+1; r.y_min=y-2; r.y_max=y+2;
     return r;

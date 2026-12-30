@@ -1,6 +1,6 @@
 // Tests for make_slot_grid(): enough free slots for the cells, none of them
 // mostly under a macro.
-#include "gordian/region.hpp"
+#include "database/region.hpp"
 #include "mincut/make_slot_grid.hpp"
 #include "mincut/slot_grid.hpp"
 #include <cmath>
@@ -10,8 +10,8 @@
 #include <utility>
 
 namespace {
-using gordian::Obstacle;
-using gordian::Region;
+using database::Obstacle;
+using database::Region;
 using mincut::make_slot_grid;
 using mincut::SlotGrid;
 

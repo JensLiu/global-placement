@@ -17,14 +17,14 @@ namespace {
 // Writeback: move each movable instance so its bbox centre lands on the solved
 // centre (orientation unchanged). Fixed instances and IOs stay.
 void write_positions(odb::dbBlock *block,
-                     const gordian::ModuleRegistry &registry) {
+                     const database::ModuleRegistry &registry) {
   for (auto *inst : block->getInsts()) {
     const auto id = registry.from_inst(inst)->get_id();
     if (!registry.is_movable(id)) {
       continue;
     }
     const auto [x, y] = registry.at(id)->get_xy();
-    gordian::place_inst_centre(inst, x, y);
+    database::place_inst_centre(inst, x, y);
   }
 }
 } // namespace
@@ -51,7 +51,7 @@ int main(int argc, char *argv[]) {
     usage(std::cerr);
     return 1;
   }
-  auto io_mode = gordian::IoMode::FIXED;
+  auto io_mode = database::IoMode::FIXED;
   std::string output_db;
   std::string algorithm = "gordian";
   auto partitioner = mincut::Partitioner::FM;
@@ -59,7 +59,7 @@ int main(int argc, char *argv[]) {
     const std::string_view flag(argv[i]);
     const std::string_view value(argv[i + 1]);
     if (flag == "--io-mode" && (value == "fixed" || value == "skip")) {
-      io_mode = value == "fixed" ? gordian::IoMode::FIXED : gordian::IoMode::SKIP;
+      io_mode = value == "fixed" ? database::IoMode::FIXED : database::IoMode::SKIP;
     } else if (flag == "--algorithm" &&
                (value == "gordian" || value == "mincut" ||
                 value == "mincut-slice")) {
@@ -112,7 +112,7 @@ int main(int argc, char *argv[]) {
     }
 
     if (!output_db.empty()) {
-      gordian::write_new_db(*database, output_db);
+      database::write_new_db(*database, output_db);
       std::cout << "Wrote global placement to " << output_db << std::endl;
     }
 

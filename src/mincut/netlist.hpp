@@ -1,9 +1,9 @@
 #pragma once
 
 #include "commmon.h"
+#include "database/input_checks.hpp"
 #include "database/module_registry.hpp"
 #include "database/pin_ref.hpp"
-#include "gordian/global_parameter_builder.hpp"
 #include "mincut/hypergraph.hpp"
 #include <odb/db.h>
 #include <stdexcept>
@@ -14,10 +14,10 @@ struct Netlist {
 };
 
 inline auto build_netlist(odb::dbBlock *block,
-                          const gordian::ModuleRegistry &registry) -> Netlist {
+                          const database::ModuleRegistry &registry) -> Netlist {
   Netlist res{Hypergraph(registry.n_movable_modules()), {}};
   for (auto *net : block->getNets()) {
-    if (!gordian::GlobalParameterBuilder::include_net__(net))
+    if (!database::include_net__(net))
       continue;
     Vector<std::size_t> cells;
     Vector<Pair<double>> pins;
@@ -26,12 +26,12 @@ inline auto build_netlist(odb::dbBlock *block,
       if (registry.is_movable(module->get_id()))
         cells.push_back(module->get_id());
       else
-        pins.push_back(gordian::PinRef::from_iterm(iterm, *module).get_xy());
+        pins.push_back(database::PinRef::from_iterm(iterm, *module).get_xy());
     }
     for (auto *bterm : net->getBTerms()) {
       try {
         const auto *module = registry.from_bterm(bterm);
-        pins.push_back(gordian::PinRef::from_bterm(bterm, *module).get_xy());
+        pins.push_back(database::PinRef::from_bterm(bterm, *module).get_xy());
       } catch (const std::out_of_range &) {
         continue;
       }

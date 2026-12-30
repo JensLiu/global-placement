@@ -1,6 +1,6 @@
 #include "tracer/placement_metrics.hpp"
 
-#include "gordian/global_parameter_builder.hpp"
+#include "database/input_checks.hpp"
 
 #include <algorithm>
 #include <boost/json.hpp>
@@ -113,7 +113,7 @@ PlacementMetrics::PlacementMetrics(odb::dbBlock *block, const ModuleRegistry &re
       continue;
     }
     Net entry{double(net->getWeight()),
-              GlobalParameterBuilder::include_net__(net), {}};
+              include_net__(net), {}};
     for (auto *iterm : net->getITerms()) {
       auto *inst = iterm->getInst();
       const auto box = inst->getBBox()->getBox();
