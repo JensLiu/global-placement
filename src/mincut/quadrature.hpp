@@ -10,6 +10,9 @@
 #include <utility>
 namespace mincut {
 
+// limit on repeated sweeps per round, in case blocks keep changing each other
+inline constexpr int max_sweeps = 10;
+
 inline auto quadrature(const Netlist &netlist, const SlotGrid &grid)
     -> Vector<SlotRange> {
   const std::size_t n_cells = netlist.graph.n_cells();
@@ -23,11 +26,18 @@ inline auto quadrature(const Netlist &netlist, const SlotGrid &grid)
   Vector<Block> blocks{all};
   Vector<SlotRange> cell_slots(n_cells, grid.whole());
 
+  const auto update_slots = [&](const Block &block) {
+    for (const auto &cell : block.cells) {
+      cell_slots[cell] = block.slots;
+    }
+  };
+
   bool any_cut = true;
   while (any_cut) {
     any_cut = false;
     for (const bool vertical : {true, false}) {
       Vector<Block> next;
+      Vector<std::size_t> pairs; // position in next of the first half of a cut
       for (const auto &block : blocks) {
         const auto halves =
             cut_block(netlist, block, cell_slots, grid, vertical);
@@ -36,15 +46,26 @@ inline auto quadrature(const Netlist &netlist, const SlotGrid &grid)
           continue;
         }
         const auto &[first, second] = *halves;
+        pairs.push_back(next.size());
         next.push_back(first);
         next.push_back(second);
-        for (const auto &cell : first.cells) {
-          cell_slots[cell] = first.slots;
-        }
-        for (const auto &cell : second.cells) {
-          cell_slots[cell] = second.slots;
-        }
+        update_slots(first);
+        update_slots(second);
         any_cut = true;
+      }
+
+      // all blocks are cut now: improve each cut again until nothing changes
+      bool improved = true;
+      for (int sweep = 0; improved && sweep < max_sweeps; sweep++) {
+        improved = false;
+        for (const auto i : pairs) {
+          if (recut_block(netlist, next[i], next[i + 1], cell_slots, grid,
+                          vertical)) {
+            update_slots(next[i]);
+            update_slots(next[i + 1]);
+            improved = true;
+          }
+        }
       }
       blocks = std::move(next);
     }
