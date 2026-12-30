@@ -1,6 +1,6 @@
 #pragma once
 
-#include "database/module_registry.hpp"
+#include "database/module_registry.h"
 #include "gordian/constraint_system.hpp"
 #include "gordian/region.hpp"
 
@@ -8,11 +8,11 @@ namespace gordian {
 
 class ConstraintSystemBuilder {
 public:
-  ConstraintSystemBuilder(const ModuleRegistry &registry,
+  ConstraintSystemBuilder(const database::ModuleRegistry &registry,
                           const Vector<Region> &regions,
                           const MovableSystem &parameters)
       : registry__(registry), regions__(regions), sys__(parameters) {
-    sys__.module_id_to_free_id__.assign(registry.n_movable_modules(),
+    sys__.module_id_to_free_id__.assign(registry.movable_count(),
                                         ConstraintSystem::not_free);
 
     build_free_id__();
@@ -22,19 +22,19 @@ public:
   auto build() -> ConstraintSystem { return std::move(sys__); }
 
 private:
-  auto to_free_id__(const size_t module_id) -> size_t {
+  auto to_free_id__(const database::ModuleId module_id) -> size_t {
     return sys__.module_id_to_free_id__.at(module_id);
   }
 
   void build_free_id__() {
 
-    Set<size_t> rep_module_ids;
+    Set<database::ModuleId> rep_module_ids;
     for (const auto &region : regions__) {
       rep_module_ids.insert(region.representative()->get_id());
     }
 
     size_t free_id = 0;
-    for (const auto module : registry__.get_movable_modules()) {
+    for (const auto &module : registry__.movable_modules()) {
       if (rep_module_ids.contains(module.get_id())) {
         continue;
       }
@@ -45,7 +45,7 @@ private:
   }
 
   void build_Z_dx_dy__() {
-    const size_t n_modules = registry__.n_movable_modules();
+    const size_t n_modules = registry__.movable_count();
     const size_t n_regions = regions__.size();
     const size_t n_free_vars = n_modules - n_regions;
 
@@ -116,7 +116,7 @@ private:
         (sys__.Z.transpose() * (param.C * yc + param.by)).norm();
   }
 
-  const ModuleRegistry &registry__;
+  const database::ModuleRegistry &registry__;
   const Vector<Region> &regions__;
   ConstraintSystem sys__;
 };

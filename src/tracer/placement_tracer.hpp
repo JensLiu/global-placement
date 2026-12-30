@@ -1,6 +1,6 @@
 #pragma once
 
-#include "database/module_registry.hpp"
+#include "database/module_registry.h"
 #include "gordian/region.hpp"
 
 #include <Eigen/Core>
@@ -21,7 +21,7 @@ class MetricsWriter;
 using Bounds = std::array<double, 4>; // xmin, ymin, xmax, ymax, in DBU
 
 struct ModuleGeometry {
-  std::size_t id;
+  database::ModuleId id;
   std::string name;
   std::string kind; // movable, fixed, io
   Bounds bbox_offsets; // oriented footprint relative to its centre
@@ -62,7 +62,7 @@ struct PartitionRecord {
 };
 
 struct ModulePosition {
-  std::size_t id;
+  database::ModuleId id;
   std::size_t region_id;
   double x;
   double y;
@@ -73,6 +73,16 @@ enum class FramePhase {
   PostPartition, // the same positions, with the regions just partitioned
 };
 
+// RBSM uses one core region and two post-update frames per step.
+struct RbsmFrame {
+  std::size_t step;
+  std::string stage;
+  double centre_hpwl_um = 0;
+  double pair_area_um2 = 0;
+  std::size_t overlapping_pairs = 0;
+  std::size_t outside_core = 0; // whole footprints, not just centres
+};
+
 struct IterationSnapshot {
   // Index of the solve whose positions are shown; absent for a partition that
   // precedes the first solve.
@@ -81,15 +91,16 @@ struct IterationSnapshot {
   std::vector<PartitionRecord> partitions; // the level that produced `regions`
   std::vector<ModulePosition> modules;
   FramePhase phase = FramePhase::PostSolve;
+  std::optional<RbsmFrame> rbsm = std::nullopt;
 };
 
 // Read-only copying boundary. Snapshots own their data and retain no DB pointers.
 class SnapshotSampler {
 public:
   static DesignSnapshot geometry(odb::dbBlock *block,
-                                 const ModuleRegistry &registry);
+                                 const database::ModuleRegistry &registry);
   static IterationSnapshot iteration(std::optional<std::size_t> number,
-                                     const ModuleRegistry &registry,
+                                     const database::ModuleRegistry &registry,
                                      const std::vector<Region> &regions,
                                      const Eigen::VectorXd &x,
                                      const Eigen::VectorXd &y);
@@ -140,17 +151,19 @@ public:
                     bool is_vertical) noexcept;
   void record_unsplit(const Region &region, bool is_vertical) noexcept;
 
-  void sample(odb::dbBlock *block, const ModuleRegistry &registry,
+  void sample_rbsm(const database::ModuleRegistry &registry, std::size_t step,
+                   const char *stage) noexcept;
+  void sample(const database::ModuleRegistry &registry,
               const std::vector<Region> &regions, const Eigen::VectorXd &x,
               const Eigen::VectorXd &y) noexcept;
   // Uses the registry's current movable positions (the latest solve).
-  void sample_partition(odb::dbBlock *block, const ModuleRegistry &registry,
+  void sample_partition(const database::ModuleRegistry &registry,
                         const std::vector<Region> &regions) noexcept;
 
 private:
-  void emit(odb::dbBlock *block, const ModuleRegistry &registry,
+  void emit(odb::dbBlock *block, const database::ModuleRegistry &registry,
             IterationSnapshot snapshot) noexcept;
-  void record_metrics(odb::dbBlock *block, const ModuleRegistry &registry,
+  void record_metrics(odb::dbBlock *block, const database::ModuleRegistry &registry,
                       const IterationSnapshot &snapshot) noexcept;
   bool active() const noexcept;
   void disable(const char *reason) noexcept;

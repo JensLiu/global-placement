@@ -17,11 +17,19 @@ add_library(placement_openmp INTERFACE)
 target_link_libraries(placement_openmp INTERFACE OpenMP::OpenMP_CXX)
 add_subdirectory(src/libs)
 
+add_library(placement_database STATIC src/database/module_ref.cpp
+                                      src/database/module_registry.cpp
+                                      src/database/net_ref.cpp)
+target_include_directories(placement_database PUBLIC src)
+target_link_libraries(placement_database PUBLIC opendb_core)
+target_compile_options(placement_database PRIVATE -Wall -Wextra -Wpedantic)
+
 # Optional observational trace support; the numerical solver has no JSON logic.
 add_library(placement_tracer STATIC src/tracer/placement_tracer.cpp
+                                   src/tracer/rbsm_trace.cpp
                                    src/tracer/placement_metrics.cpp)
 target_include_directories(placement_tracer PUBLIC src)
-target_link_libraries(placement_tracer PUBLIC opendb_core Eigen3::Eigen PRIVATE placement_json placement_openmp)
+target_link_libraries(placement_tracer PUBLIC placement_database Eigen3::Eigen PRIVATE placement_json placement_openmp)
 target_compile_options(placement_tracer PRIVATE -Wall -Wextra -Wpedantic)
 
 # Algorithm targets belong here. Learning tools build separately in docs/plan/tools.
@@ -52,12 +60,12 @@ if(BUILD_TESTING)
   # Opt-in: requires a real ORFS ODB, so it is not an automatic CTest test.
   add_executable(real_design_audit EXCLUDE_FROM_ALL tests/real_design_audit.cpp)
   target_include_directories(real_design_audit PRIVATE src)
-  target_link_libraries(real_design_audit PRIVATE opendb_core Eigen3::Eigen placement_openmp)
+  target_link_libraries(real_design_audit PRIVATE placement_database Eigen3::Eigen placement_openmp)
   target_compile_options(real_design_audit PRIVATE -Wall -Wextra -Wpedantic)
 
   add_executable(constraint_system_smoke tests/constraint_system_smoke.cpp)
   target_include_directories(constraint_system_smoke PRIVATE src)
-  target_link_libraries(constraint_system_smoke PRIVATE opendb_core Eigen3::Eigen)
+  target_link_libraries(constraint_system_smoke PRIVATE placement_database Eigen3::Eigen)
   target_compile_options(constraint_system_smoke PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME constraint_system_smoke COMMAND constraint_system_smoke)
 
@@ -82,9 +90,14 @@ if(BUILD_TESTING)
   target_compile_options(gordian_builder_smoke PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME gordian_builder_smoke COMMAND gordian_builder_smoke)
 
+  add_executable(placement_registry_smoke tests/placement_registry_smoke.cpp)
+  target_link_libraries(placement_registry_smoke PRIVATE placement_tracer placement_boost_headers)
+  target_compile_options(placement_registry_smoke PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME placement_registry_smoke COMMAND placement_registry_smoke)
+
   add_executable(module_registry_views tests/module_registry_views.cpp)
   target_include_directories(module_registry_views PRIVATE src)
-  target_link_libraries(module_registry_views PRIVATE opendb_core)
+  target_link_libraries(module_registry_views PRIVATE placement_database)
   target_compile_options(module_registry_views PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME module_registry_views COMMAND module_registry_views)
 

@@ -1,12 +1,11 @@
 #pragma once
 
 #include "commmon.h"
-#include "database/module_ref.hpp"
+#include "database/module_ref.h"
 #include <algorithm>
 #include <functional>
 #include <limits>
 #include <numeric>
-#include <odb/db.h>
 #include <optional>
 #include <span>
 #include <stdexcept>
@@ -37,7 +36,7 @@ struct Obstacle {
 struct Region {
   // we only need to partition moavble modules, fixed modules are NOT used to
   // build constraint system
-  Vector<const ModuleRef *> movable_modules;
+  Vector<const database::ModuleRef *> movable_modules;
 
   double x_min, y_min, x_max, y_max;
 
@@ -55,7 +54,7 @@ struct Region {
   // module ID, so the choice is deterministic and independent of member order.
   // Stateless (no cache) so Region stays an aggregate; the builder calls this
   // twice per region and both calls must agree, which determinism guarantees.
-  auto representative() const -> const ModuleRef * {
+  auto representative() const -> const database::ModuleRef * {
     if (movable_modules.empty()) {
       throw std::logic_error("Region::representative: region has no modules");
     }
@@ -132,7 +131,7 @@ template <> struct RegionPartitioner<RegionPartitionPolicy::Naive> {
         is_vertical__(is_vertical), p_x_min__(region.x_min),
         p_x_max__(region.x_max), p_y_min__(region.y_min),
         p_y_max__(region.y_max) {
-    auto coord = [is_vertical](const ModuleRef *m) -> double {
+    auto coord = [is_vertical](const database::ModuleRef *m) -> double {
       const auto [x, y] = m->get_xy();
       return is_vertical ? x : y;
     };
@@ -161,9 +160,9 @@ private:
       -> std::pair<Region, Region> {
     const auto &is_vertical = is_vertical__;
     const auto &sorted_movables = p_movable_modules_sorted__;
-    Vector<const ModuleRef *> left_modules(
+    Vector<const database::ModuleRef *> left_modules(
         sorted_movables.begin(), sorted_movables.begin() + module_split_idx);
-    Vector<const ModuleRef *> right_modules(
+    Vector<const database::ModuleRef *> right_modules(
         sorted_movables.begin() + module_split_idx, sorted_movables.end());
     Region left_region{left_modules, p_x_min__, p_y_min__,
                        is_vertical ? region_split_coord : p_x_max__,
@@ -187,7 +186,7 @@ private:
 
     std::transform_inclusive_scan(
         sorted.begin(), sorted.end(), area_prefix.begin(), std::plus<>(),
-        [](const ModuleRef *m) { return m->get_area(); });
+        [](const database::ModuleRef *m) { return m->get_area(); });
 
     const double total_area = area_prefix.back();
     if (total_area == 0.0) {
@@ -255,7 +254,7 @@ private:
 
 private:
   const Region &p_region__;
-  Vector<const ModuleRef *> p_movable_modules_sorted__;
+  Vector<const database::ModuleRef *> p_movable_modules_sorted__;
   Vector<double> area_prefix__;
   bool is_vertical__;
   double p_x_min__, p_x_max__, p_y_min__, p_y_max__;

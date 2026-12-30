@@ -1,6 +1,7 @@
 #include "tracer/placement_metrics.hpp"
 
-#include "gordian/global_parameter_builder.hpp"
+#include "database/odb_access.h"
+#include "odb/db.h"
 
 #include <algorithm>
 #include <boost/json.hpp>
@@ -67,11 +68,18 @@ json::object to_json(const FrameMetrics &m) {
                                {"singletons", optional_count(m.singleton_regions)}}},
       {"seconds", json::object{{"since_previous", m.seconds_since_previous},
                                {"since_start", m.seconds_since_start}}}};
+  if (const auto &r = m.rbsm) {
+    out["rbsm"] = json::object{{"step", r->step}, {"stage", r->stage},
+                               {"centre_hpwl_um", r->centre_hpwl_um},
+                               {"overlapping_pairs", r->overlapping_pairs},
+                               {"pair_area_um2", r->pair_area_um2},
+                               {"outside_core", r->outside_core}};
+  }
   return out;
 }
 } // namespace
 
-PlacementMetrics::PlacementMetrics(odb::dbBlock *block, const ModuleRegistry &registry,
+PlacementMetrics::PlacementMetrics(odb::dbBlock *block, const database::ModuleRegistry &registry,
                                    MetricsConfig config)
     : config_(config) {
   if (!block) {
@@ -113,7 +121,7 @@ PlacementMetrics::PlacementMetrics(odb::dbBlock *block, const ModuleRegistry &re
       continue;
     }
     Net entry{double(net->getWeight()),
-              GlobalParameterBuilder::include_net__(net), {}};
+              database::OpenDbAccess::include_net(net), {}};
     for (auto *iterm : net->getITerms()) {
       auto *inst = iterm->getInst();
       const auto box = inst->getBBox()->getBox();
@@ -127,9 +135,9 @@ PlacementMetrics::PlacementMetrics(odb::dbBlock *block, const ModuleRegistry &re
       }
       const auto id = registry.from_inst(inst)->get_id();
       if (registry.is_movable(id)) {
-        entry.pins.push_back({std::int64_t(id), ax - cx, ay - cy, true});
+        entry.pins.push_back({id, ax - cx, ay - cy, true});
       } else {
-        entry.pins.push_back({-1, ax, ay, true});
+        entry.pins.push_back({Pin::fixed, ax, ay, true});
       }
     }
     for (auto *bterm : net->getBTerms()) {
@@ -153,7 +161,7 @@ PlacementMetrics::PlacementMetrics(odb::dbBlock *block, const ModuleRegistry &re
       } catch (const std::out_of_range &) {
         visible = false; // not in the solver's model (IO mode / multi-pin)
       }
-      entry.pins.push_back({-1, sx / count, sy / count, visible});
+      entry.pins.push_back({Pin::fixed, sx / count, sy / count, visible});
     }
     if (entry.pins.size() >= 2) {
       nets_.push_back(std::move(entry));
@@ -196,9 +204,9 @@ FrameMetrics PlacementMetrics::measure(const std::vector<double> &x,
     std::size_t visible = 0;
     for (const auto &pin : net.pins) {
       double px = pin.x, py = pin.y;
-      if (pin.module >= 0) {
-        px += x[std::size_t(pin.module)];
-        py += y[std::size_t(pin.module)];
+      if (pin.module != Pin::fixed) {
+        px += x[pin.module];
+        py += y[pin.module];
       }
       xmin = std::min(xmin, px);
       xmax = std::max(xmax, px);
@@ -301,6 +309,7 @@ FrameMetrics PlacementMetrics::evaluate(std::size_t frame, const IterationSnapsh
   }
   auto metrics = measure(x, y);
   metrics.frame = frame;
+  metrics.rbsm = snapshot.rbsm;
   metrics.iteration = snapshot.iteration;
   const bool solve = snapshot.phase == FramePhase::PostSolve;
   metrics.phase = solve ? "post_solve" : "post_partition";
@@ -344,7 +353,7 @@ FrameMetrics PlacementMetrics::evaluate(std::size_t frame, const IterationSnapsh
       worst = std::max({worst, std::abs(cog_x[r] / region_area[r] - (b[0] + b[2]) / 2),
                         std::abs(cog_y[r] / region_area[r] - (b[1] + b[3]) / 2)});
     }
-    metrics.cog_error = worst / dbu_;
+    if (!snapshot.rbsm) metrics.cog_error = worst / dbu_;
     if (have_last_solve_) {
       std::vector<double> moved(m);
       for (std::size_t k = 0; k < m; ++k) {

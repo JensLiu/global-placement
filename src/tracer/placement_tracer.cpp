@@ -1,5 +1,7 @@
 #include "tracer/placement_tracer.hpp"
 #include "tracer/placement_metrics.hpp"
+#include "database/odb_access.h"
+#include "odb/db.h"
 
 #include <boost/json.hpp>
 #include <chrono>
@@ -35,7 +37,7 @@ json::array array(const Bounds &box) {
 } // namespace
 
 DesignSnapshot SnapshotSampler::geometry(odb::dbBlock *block,
-                                         const ModuleRegistry &registry) {
+                                         const database::ModuleRegistry &registry) {
   if (!block) {
     throw std::invalid_argument("null trace block");
   }
@@ -43,7 +45,7 @@ DesignSnapshot SnapshotSampler::geometry(odb::dbBlock *block,
                         bounds(block->getCoreArea()), bounds(block->getDieArea()), {}};
   result.modules.resize(registry.size());
   std::vector<bool> seen(registry.size(), false);
-  const auto add = [&](const ModuleRef &module, const odb::Rect &box,
+  const auto add = [&](const database::ModuleRef &module, const odb::Rect &box,
                        const std::string &kind) {
     const auto id = module.get_id();
     const auto [x, y] = module.get_xy();
@@ -61,7 +63,7 @@ DesignSnapshot SnapshotSampler::geometry(odb::dbBlock *block,
         registry.is_movable(module->get_id()) ? "movable" : "fixed");
   }
   for (auto *term : block->getBTerms()) {
-    const ModuleRef *module;
+    const database::ModuleRef *module;
     try {
       module = registry.from_bterm(term);
     } catch (const std::out_of_range &) {
@@ -81,7 +83,7 @@ DesignSnapshot SnapshotSampler::geometry(odb::dbBlock *block,
 }
 
 IterationSnapshot SnapshotSampler::iteration(
-    std::optional<std::size_t> number, const ModuleRegistry &registry,
+    std::optional<std::size_t> number, const database::ModuleRegistry &registry,
     const std::vector<Region> &regions, const Eigen::VectorXd &x,
     const Eigen::VectorXd &y) {
   const auto count = registry.movable_count();
@@ -224,12 +226,16 @@ void JsonTraceWriter::append(const IterationSnapshot &snapshot) {
   const auto *phase = snapshot.phase == FramePhase::PostSolve
                           ? "post_solve"
                           : "post_partition";
-  const auto text = json::serialize(json::object{
+  json::object frame{
       {"run_id", run_id_}, {"frame", next_frame_}, {"iteration", iteration},
       {"phase", phase}, {"regions", std::move(regions)},
       {"partitions", std::move(partitions)},
-      {"modules", std::move(modules)}});
-  iterations_ << text << '\n';
+      {"modules", std::move(modules)}};
+  if (snapshot.rbsm) {
+    frame["rbsm"] = json::object{{"step", snapshot.rbsm->step},
+                                 {"stage", snapshot.rbsm->stage}};
+  }
+  iterations_ << json::serialize(frame) << '\n';
   iterations_.flush();
   ++next_frame_;
   if (snapshot.phase == FramePhase::PostSolve) {
@@ -316,7 +322,7 @@ void Tracer::record_unsplit(const Region &region, bool is_vertical) noexcept {
   }
 }
 
-void Tracer::sample(odb::dbBlock *block, const ModuleRegistry &registry,
+void Tracer::sample(const database::ModuleRegistry &registry,
                     const std::vector<Region> &regions,
                     const Eigen::VectorXd &x,
                     const Eigen::VectorXd &y) noexcept {
@@ -326,7 +332,7 @@ void Tracer::sample(odb::dbBlock *block, const ModuleRegistry &registry,
   try {
     auto snapshot = SnapshotSampler::iteration(solves_, registry, regions, x, y);
     snapshot.phase = FramePhase::PostSolve;
-    emit(block, registry, std::move(snapshot));
+    emit(database::OpenDbAccess::block(registry), registry, std::move(snapshot));
     ++solves_;
   } catch (const std::exception &error) {
     disable(error.what());
@@ -335,8 +341,7 @@ void Tracer::sample(odb::dbBlock *block, const ModuleRegistry &registry,
   }
 }
 
-void Tracer::sample_partition(odb::dbBlock *block,
-                              const ModuleRegistry &registry,
+void Tracer::sample_partition(const database::ModuleRegistry &registry,
                               const std::vector<Region> &regions) noexcept {
   if (!active()) {
     return;
@@ -356,7 +361,7 @@ void Tracer::sample_partition(odb::dbBlock *block,
     }
     auto snapshot = SnapshotSampler::iteration(shown, registry, regions, x, y);
     snapshot.phase = FramePhase::PostPartition;
-    emit(block, registry, std::move(snapshot));
+    emit(database::OpenDbAccess::block(registry), registry, std::move(snapshot));
   } catch (const std::exception &error) {
     disable(error.what());
   } catch (...) {
@@ -364,7 +369,7 @@ void Tracer::sample_partition(odb::dbBlock *block,
   }
 }
 
-void Tracer::emit(odb::dbBlock *block, const ModuleRegistry &registry,
+void Tracer::emit(odb::dbBlock *block, const database::ModuleRegistry &registry,
                   IterationSnapshot snapshot) noexcept {
   try {
     snapshot.partitions = std::move(pending_);
@@ -381,7 +386,7 @@ void Tracer::emit(odb::dbBlock *block, const ModuleRegistry &registry,
     disable("unknown error");
   }
 }
-void Tracer::record_metrics(odb::dbBlock *block, const ModuleRegistry &registry,
+void Tracer::record_metrics(odb::dbBlock *block, const database::ModuleRegistry &registry,
                             const IterationSnapshot &snapshot) noexcept {
   const auto frame = frames_emitted_++;
   if (metrics_disabled_) {

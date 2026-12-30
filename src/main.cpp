@@ -1,15 +1,16 @@
 #include <cmath>
 #include <exception>
-#include <string>
 #include <fstream>
 #include <iostream>
 #include <memory>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 
-#include "database/writeback.hpp"
+#include "database/writeback.h"
 #include "gordian/solver.hpp"
 #include "odb/db.h"
+#include "rbsm/solver.hpp"
 #include "utl/Logger.h"
 
 int main(int argc, char *argv[]) {
@@ -29,13 +30,14 @@ int main(int argc, char *argv[]) {
     usage(std::cerr);
     return 1;
   }
-  auto io_mode = gordian::IoMode::FIXED;
+  auto io_mode = database::IoMode::FIXED;
   std::string output_db;
   for (int i = 2; i + 1 < argc; i += 2) {
     const std::string_view flag(argv[i]);
     const std::string_view value(argv[i + 1]);
     if (flag == "--io-mode" && (value == "fixed" || value == "skip")) {
-      io_mode = value == "fixed" ? gordian::IoMode::FIXED : gordian::IoMode::SKIP;
+      io_mode =
+          value == "fixed" ? database::IoMode::FIXED : database::IoMode::SKIP;
     } else if (flag == "--write-db" && !value.empty()) {
       output_db = value;
     } else {
@@ -64,22 +66,29 @@ int main(int argc, char *argv[]) {
       throw std::runtime_error("ODB has no top-level design block");
     }
 
-    gordian::Solver gordian(block, io_mode);
+    database::ModuleRegistry registry;
+    registry.collect(block, io_mode);
+#ifdef GORDIAN
+    gordian::Solver gordian(registry);
     gordian.run();
+#endif
+#ifdef RBSM
+    rbsm::Solver rbsm(registry);
+    rbsm.run();
+#endif
 
     if (!output_db.empty()) {
       // Writeback: move each movable instance so its bbox centre lands on the
       // solved centre (orientation unchanged). Fixed instances and IOs stay.
-      const auto &registry = gordian.registry();
       for (auto *inst : block->getInsts()) {
         const auto id = registry.from_inst(inst)->get_id();
         if (!registry.is_movable(id)) {
           continue;
         }
         const auto [x, y] = registry.at(id)->get_xy();
-        gordian::place_inst_centre(inst, x, y);
+        database::place_inst_centre(inst, x, y);
       }
-      gordian::write_new_db(*database, output_db);
+      database::write_new_db(*database, output_db);
       std::cout << "Wrote global placement to " << output_db << std::endl;
     }
 

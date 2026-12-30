@@ -1,6 +1,7 @@
 #pragma once
 
 #include "commmon.h"
+#include "database/module_id.h"
 #include "gordian/movable_system.hpp"
 
 namespace gordian {
@@ -33,7 +34,7 @@ struct ConstraintSystem {
   auto to_free(const Eigen::VectorXd &x, const Eigen::VectorXd &offset) const
       -> Eigen::VectorXd {
     Eigen::VectorXd u(static_cast<Eigen::Index>(n_free_vars()));
-    for (size_t i = 0; i < module_id_to_free_id__.size(); ++i) {
+    for (database::ModuleId i = 0; i < module_id_to_free_id__.size(); ++i) {
       const auto j = module_id_to_free_id__[i];
       if (j != not_free) {
         u(static_cast<Eigen::Index>(j)) = x(static_cast<Eigen::Index>(i)) -

@@ -7,14 +7,14 @@
 // IterationSnapshot (positions, membership, region bounds). Nothing here
 // feeds back into placement.
 
-#include "database/module_registry.hpp"
+#include "database/module_registry.h"
 #include "tracer/placement_tracer.hpp"
 
 #include <chrono>
 #include <cstddef>
-#include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <optional>
 #include <string>
 #include <vector>
@@ -34,6 +34,7 @@ struct Distribution {
 
 // One line of metrics.jsonl. Lengths in micrometres, areas in um^2.
 struct FrameMetrics {
+  std::optional<RbsmFrame> rbsm;
   std::optional<std::size_t> frame;     // absent for the input baseline
   std::string phase;                    // input | post_solve | post_partition
   std::optional<std::size_t> iteration; // solve shown, as in iterations.jsonl
@@ -61,7 +62,7 @@ struct FrameMetrics {
 // Static design data plus per-frame evaluation. Construct once per run.
 class PlacementMetrics {
 public:
-  PlacementMetrics(odb::dbBlock *block, const ModuleRegistry &registry,
+  PlacementMetrics(odb::dbBlock *block, const database::ModuleRegistry &registry,
                    MetricsConfig config = {});
 
   // Metrics of the input placement (OpenDB positions; no regions).
@@ -71,7 +72,8 @@ public:
 
 private:
   struct Pin {
-    std::int64_t module; // movable registry ID, or -1 for a fixed location
+    static constexpr auto fixed = std::numeric_limits<database::ModuleId>::max();
+    database::ModuleId module; // movable registry ID, or fixed
     double x;            // offset from the module centre, or absolute (DBU)
     double y;
     bool solver_visible; // the solver's model includes this pin

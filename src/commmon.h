@@ -3,6 +3,7 @@
 #include <Eigen/Sparse>
 
 #include <cassert>
+#include <cstdint>
 #include <map>
 #include <unordered_map>
 #include <unordered_set>
@@ -17,3 +18,4 @@ template <typename T> using Pair = std::pair<T, T>;
 template <typename T> using Vector = std::vector<T>;
 
 #define GORDIAN_MACRO_AWARE
+#define RBSM
