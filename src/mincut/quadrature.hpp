@@ -13,18 +13,9 @@ namespace mincut {
 // limit on repeated sweeps per round, in case blocks keep changing each other
 inline constexpr int max_sweeps = 10;
 
-inline auto quadrature(const Netlist &netlist, const SlotGrid &grid)
-    -> Vector<SlotRange> {
-  const std::size_t n_cells = netlist.graph.n_cells();
-
-  // create one block with all
-  Block all(grid.whole(), {});
-  for (std::size_t cell = 0; cell < n_cells; cell++) {
-    all.cells.push_back(cell);
-  }
-
-  Vector<Block> blocks{all};
-  Vector<SlotRange> cell_slots(n_cells, grid.whole());
+inline void cut_until_done(const Netlist &netlist, const SlotGrid &grid,
+                           Vector<Block> blocks, Vector<SlotRange> &cell_slots,
+                           const Vector<bool> &directions) {
 
   const auto update_slots = [&](const Block &block) {
     for (const auto &cell : block.cells) {
@@ -35,7 +26,7 @@ inline auto quadrature(const Netlist &netlist, const SlotGrid &grid)
   bool any_cut = true;
   while (any_cut) {
     any_cut = false;
-    for (const bool vertical : {true, false}) {
+    for (const bool vertical : directions) {
       Vector<Block> next;
       Vector<std::size_t> pairs; // position in next of the first half of a cut
       for (const auto &block : blocks) {
@@ -70,6 +61,20 @@ inline auto quadrature(const Netlist &netlist, const SlotGrid &grid)
       blocks = std::move(next);
     }
   }
+}
+
+inline auto quadrature(const Netlist &netlist, const SlotGrid &grid)
+    -> Vector<SlotRange> {
+  const std::size_t n_cells = netlist.graph.n_cells();
+
+  // create one block with all
+  Block all(grid.whole(), {});
+  for (std::size_t cell = 0; cell < n_cells; cell++) {
+    all.cells.push_back(cell);
+  }
+
+  Vector<SlotRange> cell_slots(n_cells, grid.whole());
+  cut_until_done(netlist, grid, {all}, cell_slots, {true, false});
   return cell_slots;
 }
 

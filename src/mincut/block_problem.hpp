@@ -2,6 +2,7 @@
 
 #include "commmon.h"
 #include "mincut/block.hpp"
+#include "mincut/fm.hpp"
 #include "mincut/gkl.hpp"
 #include "mincut/hypergraph.hpp"
 #include "mincut/netlist.hpp"
@@ -136,12 +137,10 @@ inline auto grown_sides(const Hypergraph &graph, std::size_t n_cells,
   return res;
 }
 
-inline auto cut_block(const Netlist &netlist, const Block &block,
-                      const Vector<SlotRange> &cell_slots, const SlotGrid &grid,
-                      bool vertical) -> std::optional<std::pair<Block, Block>> {
-  auto line = grid.bisect(block.slots, vertical);
-  if (!line)
-    return std::nullopt;
+inline auto cut_block_at(const Netlist &netlist, const Block &block,
+                         const Vector<SlotRange> &cell_slots,
+                         const SlotGrid &grid, std::size_t line, bool vertical)
+    -> std::pair<Block, Block> {
   const std::size_t n_cells = block.cells.size();
   const std::size_t n_free = grid.available(block.slots);
   if (n_cells > n_free)
@@ -150,20 +149,29 @@ inline auto cut_block(const Netlist &netlist, const Block &block,
   // free slots on the left
   SlotRange left = block.slots;
   if (vertical)
-    left.col1 = *line;
+    left.col1 = line;
   else
-    left.row1 = *line;
+    left.row1 = line;
   std::size_t left_free = grid.available(left);
   const Hypergraph graph = make_block_graph(netlist, block, cell_slots, grid,
-                                            *line, vertical, dummies);
+                                            line, vertical, dummies);
 
   auto side = grown_sides(graph, n_cells, left_free);
   Vector<bool> locked(graph.n_cells(), false);
   locked[n_cells] = true;     // outside left
   locked[n_cells + 1] = true; // outside right
 
-  auto res = gkl(graph, side, locked);
-  return split_block(block, *line, vertical, res.side);
+  auto res = fm(graph, side, locked);
+  return split_block(block, line, vertical, res.side);
+}
+
+inline auto cut_block(const Netlist &netlist, const Block &block,
+                      const Vector<SlotRange> &cell_slots, const SlotGrid &grid,
+                      bool vertical) -> std::optional<std::pair<Block, Block>> {
+  auto line = grid.bisect(block.slots, vertical);
+  if (!line)
+    return std::nullopt;
+  return cut_block_at(netlist, block, cell_slots, grid, *line, vertical);
 }
 
 inline auto recut_block(const Netlist &netlist, Block &first, Block &second,
@@ -198,7 +206,7 @@ inline auto recut_block(const Netlist &netlist, Block &first, Block &second,
   Vector<bool> locked(graph.n_cells(), false);
   locked[n_cells] = true;
   locked[n_cells + 1] = true;
-  const auto res = gkl(graph, side, locked);
+  const auto res = fm(graph, side, locked);
   if (!res.changed)
     return false;
   std::tie(first, second) = split_block(whole, line, vertical, res.side);
