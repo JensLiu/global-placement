@@ -9,13 +9,32 @@
 
 #include "database/writeback.hpp"
 #include "gordian/solver.hpp"
+#include "mincut/solver.hpp"
 #include "odb/db.h"
 #include "utl/Logger.h"
+
+namespace {
+// Writeback: move each movable instance so its bbox centre lands on the solved
+// centre (orientation unchanged). Fixed instances and IOs stay.
+void write_positions(odb::dbBlock *block,
+                     const gordian::ModuleRegistry &registry) {
+  for (auto *inst : block->getInsts()) {
+    const auto id = registry.from_inst(inst)->get_id();
+    if (!registry.is_movable(id)) {
+      continue;
+    }
+    const auto [x, y] = registry.at(id)->get_xy();
+    gordian::place_inst_centre(inst, x, y);
+  }
+}
+} // namespace
 
 int main(int argc, char *argv[]) {
   const auto usage = [&](std::ostream &out) {
     out << "Usage: " << argv[0]
-        << " <design.odb> [--io-mode fixed|skip] [--write-db <out.odb>]\n"
+        << " <design.odb> [--algorithm gordian|mincut]"
+        << " [--io-mode fixed|skip] [--write-db <out.odb>]\n"
+        << "  --algorithm: gordian (default) or mincut (Breuer's min-cut)\n"
         << "  fixed (default): use positioned IOs as fixed anchors\n"
         << "  skip: omit IO endpoints for preliminary cell placement\n"
         << "  --write-db: write the final global placement to a NEW ODB file\n"
@@ -31,11 +50,15 @@ int main(int argc, char *argv[]) {
   }
   auto io_mode = gordian::IoMode::FIXED;
   std::string output_db;
+  std::string algorithm = "gordian";
   for (int i = 2; i + 1 < argc; i += 2) {
     const std::string_view flag(argv[i]);
     const std::string_view value(argv[i + 1]);
     if (flag == "--io-mode" && (value == "fixed" || value == "skip")) {
       io_mode = value == "fixed" ? gordian::IoMode::FIXED : gordian::IoMode::SKIP;
+    } else if (flag == "--algorithm" &&
+               (value == "gordian" || value == "mincut")) {
+      algorithm = value;
     } else if (flag == "--write-db" && !value.empty()) {
       output_db = value;
     } else {
@@ -64,21 +87,19 @@ int main(int argc, char *argv[]) {
       throw std::runtime_error("ODB has no top-level design block");
     }
 
-    gordian::Solver gordian(block, io_mode);
-    gordian.run();
+    const auto place = [&](auto &&solver) {
+      solver.run();
+      if (!output_db.empty()) {
+        write_positions(block, solver.registry());
+      }
+    };
+    if (algorithm == "mincut") {
+      place(mincut::Solver(block, io_mode));
+    } else {
+      place(gordian::Solver(block, io_mode));
+    }
 
     if (!output_db.empty()) {
-      // Writeback: move each movable instance so its bbox centre lands on the
-      // solved centre (orientation unchanged). Fixed instances and IOs stay.
-      const auto &registry = gordian.registry();
-      for (auto *inst : block->getInsts()) {
-        const auto id = registry.from_inst(inst)->get_id();
-        if (!registry.is_movable(id)) {
-          continue;
-        }
-        const auto [x, y] = registry.at(id)->get_xy();
-        gordian::place_inst_centre(inst, x, y);
-      }
       gordian::write_new_db(*database, output_db);
       std::cout << "Wrote global placement to " << output_db << std::endl;
     }
