@@ -64,10 +64,15 @@ ALGORITHM ?= gordian
 ifeq ($(filter $(ALGORITHM),gordian mincut mincut-slice),)
 $(error Unknown ALGORITHM '$(ALGORITHM)'. Use gordian, mincut or mincut-slice)
 endif
+# How min-cut divides a block: fm (Fiduccia-Mattheyses) or kl (Kernighan-Lin, slow).
+PARTITIONER ?= fm
+ifeq ($(filter $(PARTITIONER),fm kl),)
+$(error Unknown PARTITIONER '$(PARTITIONER)'. Use fm or kl)
+endif
 # A fresh directory per invocation: the collector never overwrites a run.
 # Set TRACE_DIR= to disable collection and image export, or choose a new path explicitly.
 # Named <design>-<unique timestamp>, e.g. build/traces/picorv32-20261120-130501-123456789.
-TRACE_DIR ?= build/traces/$(DESIGN)$(if $(filter-out gordian,$(ALGORITHM)),-$(ALGORITHM))-$(shell date +%Y%m%d-%H%M%S-%N)
+TRACE_DIR ?= build/traces/$(DESIGN)$(if $(filter-out gordian,$(ALGORITHM)),-$(ALGORITHM)-$(PARTITIONER))-$(shell date +%Y%m%d-%H%M%S-%N)
 # bench-run: an existing `make run` folder; defaults to the newest for DESIGN.
 RUN ?= $(patsubst %/iterations.jsonl,%,$(lastword $(sort $(wildcard build/traces/$(DESIGN)-2*/iterations.jsonl))))
 BENCH_REF = "$(PYTHON)" scripts/bench.py reference --design "$(DESIGN)" --platform "$(PLATFORM)" --orfs "$(ORFS_FLOW)"
@@ -93,7 +98,7 @@ clangd: configure
 run: build
 	@trace_dir="$(if $(filter gordian,$(ALGORITHM)),$(TRACE_DIR))"; \
 	if test -n "$$trace_dir"; then printf 'Placement trace: %s\n' "$$trace_dir"; fi; \
-	GP_TRACE_DIR="$$trace_dir" "$(BUILD_DIR)/odb_hello" "$(ODB)" --algorithm "$(ALGORITHM)" --io-mode "$(IO_MODE)" || exit $$?; \
+	GP_TRACE_DIR="$$trace_dir" "$(BUILD_DIR)/odb_hello" "$(ODB)" --algorithm "$(ALGORITHM)" --partitioner "$(PARTITIONER)" --io-mode "$(IO_MODE)" || exit $$?; \
 	if test -n "$$trace_dir"; then \
 		"$(PYTHON)" scripts/generate_placement_images.py "$$trace_dir" --jobs "$(RENDER_JOBS)" --bbox --format $(IMAGE_FORMATS) || exit $$?; \
 		"$(PYTHON)" scripts/summarise_trace.py "$$trace_dir" --plot "$$trace_dir/metrics.png"; \
@@ -112,7 +117,7 @@ full: build
 	test -n "$$trace_dir" || { echo "full needs a TRACE_DIR"; exit 1; }; \
 	printf 'Run folder: %s\n' "$$trace_dir"; \
 	if test "$(ALGORITHM)" != gordian; then mkdir -p "$$trace_dir" || exit $$?; fi; \
-	GP_TRACE_DIR="$$trace_dir" "$(BUILD_DIR)/odb_hello" "$(ODB)" --algorithm "$(ALGORITHM)" --io-mode "$(IO_MODE)" \
+	GP_TRACE_DIR="$$trace_dir" "$(BUILD_DIR)/odb_hello" "$(ODB)" --algorithm "$(ALGORITHM)" --partitioner "$(PARTITIONER)" --io-mode "$(IO_MODE)" \
 		--write-db "$$trace_dir/global_placement.odb" || exit $$?; \
 	if test "$(ALGORITHM)" = gordian; then \
 		"$(PYTHON)" scripts/generate_placement_images.py "$$trace_dir" --jobs "$(RENDER_JOBS)" --bbox --format $(IMAGE_FORMATS) > /dev/null || exit $$?; \
@@ -133,7 +138,7 @@ bench: build
 	test -n "$$trace_dir" || { echo "bench needs a TRACE_DIR"; exit 1; }; \
 	printf 'Placement trace: %s\n' "$$trace_dir"; \
 	if test "$(ALGORITHM)" != gordian; then mkdir -p "$$trace_dir" || exit $$?; fi; \
-	GP_TRACE_DIR="$$trace_dir" "$(BUILD_DIR)/odb_hello" "$(ODB)" --algorithm "$(ALGORITHM)" --io-mode "$(IO_MODE)" \
+	GP_TRACE_DIR="$$trace_dir" "$(BUILD_DIR)/odb_hello" "$(ODB)" --algorithm "$(ALGORITHM)" --partitioner "$(PARTITIONER)" --io-mode "$(IO_MODE)" \
 		--write-db "$$trace_dir/global_placement.odb" || exit $$?; \
 	$(BENCH_REF) || exit $$?; \
 	"$(PYTHON)" scripts/bench.py evaluate "$$trace_dir" --design "$(DESIGN)" --platform "$(PLATFORM)" --orfs "$(ORFS_FLOW)" || exit $$?; \
@@ -169,7 +174,7 @@ bench-run: build
 
 run-debug: BUILD_TYPE = Debug
 run-debug: build
-	$(GDB) --quiet --args "$(BUILD_DIR)/odb_hello" "$(ODB)" --algorithm "$(ALGORITHM)" --io-mode "$(IO_MODE)"
+	$(GDB) --quiet --args "$(BUILD_DIR)/odb_hello" "$(ODB)" --algorithm "$(ALGORITHM)" --partitioner "$(PARTITIONER)" --io-mode "$(IO_MODE)"
 
 clean:
 	@if test -f "$(BUILD_DIR)/CMakeCache.txt"; then \
@@ -189,6 +194,7 @@ help:
 		'make run gcd         Run another design (any of: make designs); prefixes work' \
 		'make bench gcd       Place, legalise with OpenROAD, scorecard vs references' \
 		'make bench gcd ALGORITHM=mincut  Benchmark min-cut (or mincut-slice) instead of GORDIAN' \
+		'make bench gcd ALGORITHM=mincut PARTITIONER=kl  Min-cut with KL instead of FM' \
 		'make full gcd        run + bench in one folder (one placer run)' \
 		'make bench-run gcd   Bench the newest make run folder for gcd (= make full, no re-run)' \
 		'make bench-run gcd RUN=build/traces/gcd-...  Bench a chosen make run folder' \
@@ -202,4 +208,4 @@ help:
 		'make run IO_MODE=fixed ODB=path  Run an IO-aware placement input' \
 		'make run IO_MODE=skip ODB=path   Run a pre-IO placement input' \
 		'make clean           Clean selected configuration; retain the other builds' \
-		'Overrides: DEBUG (0/1), BUILD_DIR, BUILD_TYPE, GENERATOR, JOBS, CMAKE, GDB, PYTHON, GP_DEPENDENCY_CACHE, ODB, IO_MODE (fixed|skip), ALGORITHM (gordian|mincut|mincut-slice), TRACE_DIR, RUN, IMAGE_FORMATS, RENDER_JOBS'
+		'Overrides: DEBUG (0/1), BUILD_DIR, BUILD_TYPE, GENERATOR, JOBS, CMAKE, GDB, PYTHON, GP_DEPENDENCY_CACHE, ODB, IO_MODE (fixed|skip), ALGORITHM (gordian|mincut|mincut-slice), PARTITIONER (fm|kl), TRACE_DIR, RUN, IMAGE_FORMATS, RENDER_JOBS'

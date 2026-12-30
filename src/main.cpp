@@ -33,9 +33,11 @@ int main(int argc, char *argv[]) {
   const auto usage = [&](std::ostream &out) {
     out << "Usage: " << argv[0]
         << " <design.odb> [--algorithm gordian|mincut|mincut-slice]"
+        << " [--partitioner fm|kl]"
         << " [--io-mode fixed|skip] [--write-db <out.odb>]\n"
         << "  --algorithm: gordian (default), mincut (Breuer's min-cut,\n"
         << "               quadrature) or mincut-slice (slice/bisection)\n"
+        << "  --partitioner: how min-cut divides a block: fm (default) or kl\n"
         << "  fixed (default): use positioned IOs as fixed anchors\n"
         << "  skip: omit IO endpoints for preliminary cell placement\n"
         << "  --write-db: write the final global placement to a NEW ODB file\n"
@@ -52,6 +54,7 @@ int main(int argc, char *argv[]) {
   auto io_mode = gordian::IoMode::FIXED;
   std::string output_db;
   std::string algorithm = "gordian";
+  auto partitioner = mincut::Partitioner::FM;
   for (int i = 2; i + 1 < argc; i += 2) {
     const std::string_view flag(argv[i]);
     const std::string_view value(argv[i + 1]);
@@ -61,6 +64,9 @@ int main(int argc, char *argv[]) {
                (value == "gordian" || value == "mincut" ||
                 value == "mincut-slice")) {
       algorithm = value;
+    } else if (flag == "--partitioner" && (value == "fm" || value == "kl")) {
+      partitioner = value == "fm" ? mincut::Partitioner::FM
+                                  : mincut::Partitioner::KL;
     } else if (flag == "--write-db" && !value.empty()) {
       output_db = value;
     } else {
@@ -96,9 +102,11 @@ int main(int argc, char *argv[]) {
       }
     };
     if (algorithm == "mincut") {
-      place(mincut::Solver(block, io_mode));
+      place(mincut::Solver(block, io_mode, mincut::CutOrder::Quadrature,
+                           partitioner));
     } else if (algorithm == "mincut-slice") {
-      place(mincut::Solver(block, io_mode, mincut::CutOrder::SliceBisection));
+      place(mincut::Solver(block, io_mode, mincut::CutOrder::SliceBisection,
+                           partitioner));
     } else {
       place(gordian::Solver(block, io_mode));
     }

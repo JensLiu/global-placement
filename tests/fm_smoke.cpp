@@ -100,19 +100,38 @@ auto gains_match(const Problem &problem) -> bool {
   return true;
 }
 
-// Moves random cells and compares all three lists with fresh ones each time.
+// The best cell found by looking at all of them.
+auto slow_best(const Vector<int> &gains, const Vector<Side> &side,
+               const Vector<bool> &locked, Side from)
+    -> std::optional<std::size_t> {
+  std::optional<std::size_t> best;
+  for (std::size_t cell = 0; cell < gains.size(); ++cell) {
+    if (side[cell] == from && !locked[cell] &&
+        (!best || gains[cell] > gains[*best])) {
+      best = cell;
+    }
+  }
+  return best;
+}
+
+// Moves random cells and compares everything with fresh values each time.
 auto moves_match(const Problem &problem, std::mt19937 &random) -> bool {
   auto side = problem.side;
   auto expected = side;
   auto counts = mincut::count_sides(problem.graph, side);
   auto gains = mincut::initial_gains(problem.graph, side);
+  auto locked = problem.locked;
+  mincut::FreeCells free_cells(gains, side, locked);
   for (int move = 0; move < 8; ++move) {
     const std::size_t cell = random() % side.size();
     expected[cell] = opposite(expected[cell]);
-    mincut::move_cell(problem.graph, cell, side, counts, gains);
+    mincut::move_cell(problem.graph, cell, side, counts, gains, free_cells);
+    locked[cell] = true;
     if (side != expected ||
         !same_counts(counts, mincut::count_sides(problem.graph, expected)) ||
-        gains != mincut::initial_gains(problem.graph, expected)) {
+        gains != mincut::initial_gains(problem.graph, expected) ||
+        free_cells.best(L) != slow_best(gains, side, locked, L) ||
+        free_cells.best(R) != slow_best(gains, side, locked, R)) {
       return false;
     }
   }
@@ -233,24 +252,25 @@ int main() {
                   "count_sides on the example");
   ok = check(gains == Vector<int>{-1, 0, 0, 0}, "initial_gains on the example") &&
        ok;
-  mincut::move_cell(small, 1, side, counts, gains);
+  const Vector<bool> none(4, false);
+  mincut::FreeCells free_cells(gains, side, none);
+  mincut::move_cell(small, 1, side, counts, gains, free_cells);
   ok = check(side == Vector<Side>{L, R, R, R} &&
                  same_counts(counts, {{1, 1}, {0, 2}, {1, 2}, {0, 2}}) &&
                  gains == Vector<int>{2, 0, -2, -1},
              "move_cell on the example") &&
        ok;
 
-  // best_cell: a negative gain is still returned, ties go to the first cell,
-  // and nothing is returned if no cell may move.
-  const Vector<bool> none(4, false);
-  ok = check(mincut::best_cell(gains, side, none, L) == 0u &&
-                 mincut::best_cell(gains, side, none, R) == 1u &&
-                 mincut::best_cell(gains, side, {false, true, false, false},
-                                   R) == 3u &&
-                 mincut::best_cell({1, 1, 1, 1}, side, none, R) == 1u &&
-                 !mincut::best_cell(gains, side, {true, false, false, false}, L),
-             "best_cell") &&
-       ok;
+  // Cell 1 has moved, so it is not free any more. Of 2 and 3, the higher gain
+  // wins although it is negative; ties go to the lowest number.
+  bool free_ok = free_cells.best(L) == 0u && free_cells.best(R) == 3u;
+  free_cells.change_gain(2, R, -2, -1);
+  free_ok = free_ok && free_cells.best(R) == 2u;
+  free_cells.remove(0, L, 2);
+  free_cells.change_gain(0, L, 2, 5); // removed: must not come back
+  free_ok = free_ok && !free_cells.best(L);
+  const mincut::FreeCells some(gains, side, {true, false, false, false});
+  ok = check(free_ok && !some.best(L) && some.best(R) == 1u, "FreeCells") && ok;
 
   // Both nets are cut. Cells 0 and 3 solve it, and the two moves after them
   // must be dropped again.

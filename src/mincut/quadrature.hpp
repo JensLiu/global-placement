@@ -4,6 +4,7 @@
 #include "mincut/block.hpp"
 #include "mincut/block_problem.hpp"
 #include "mincut/netlist.hpp"
+#include "mincut/partition.hpp"
 #include "mincut/slot_grid.hpp"
 #include <cstddef>
 #include <iterator>
@@ -15,7 +16,8 @@ inline constexpr int max_sweeps = 10;
 
 inline void cut_until_done(const Netlist &netlist, const SlotGrid &grid,
                            Vector<Block> blocks, Vector<SlotRange> &cell_slots,
-                           const Vector<bool> &directions) {
+                           const Vector<bool> &directions,
+                           Partitioner partitioner) {
 
   const auto update_slots = [&](const Block &block) {
     for (const auto &cell : block.cells) {
@@ -31,7 +33,7 @@ inline void cut_until_done(const Netlist &netlist, const SlotGrid &grid,
       Vector<std::size_t> pairs; // position in next of the first half of a cut
       for (const auto &block : blocks) {
         const auto halves =
-            cut_block(netlist, block, cell_slots, grid, vertical);
+            cut_block(netlist, block, cell_slots, grid, vertical, partitioner);
         if (!halves) {
           next.push_back(block);
           continue;
@@ -51,7 +53,7 @@ inline void cut_until_done(const Netlist &netlist, const SlotGrid &grid,
         improved = false;
         for (const auto i : pairs) {
           if (recut_block(netlist, next[i], next[i + 1], cell_slots, grid,
-                          vertical)) {
+                          vertical, partitioner)) {
             update_slots(next[i]);
             update_slots(next[i + 1]);
             improved = true;
@@ -63,7 +65,8 @@ inline void cut_until_done(const Netlist &netlist, const SlotGrid &grid,
   }
 }
 
-inline auto quadrature(const Netlist &netlist, const SlotGrid &grid)
+inline auto quadrature(const Netlist &netlist, const SlotGrid &grid,
+                       Partitioner partitioner = Partitioner::FM)
     -> Vector<SlotRange> {
   const std::size_t n_cells = netlist.graph.n_cells();
 
@@ -74,7 +77,8 @@ inline auto quadrature(const Netlist &netlist, const SlotGrid &grid)
   }
 
   Vector<SlotRange> cell_slots(n_cells, grid.whole());
-  cut_until_done(netlist, grid, {all}, cell_slots, {true, false});
+  cut_until_done(netlist, grid, {all}, cell_slots, {true, false},
+                 partitioner);
   return cell_slots;
 }
 

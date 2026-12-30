@@ -4,12 +4,14 @@
 #include "mincut/block.hpp"
 #include "mincut/block_problem.hpp"
 #include "mincut/netlist.hpp"
+#include "mincut/partition.hpp"
 #include "mincut/quadrature.hpp"
 #include "mincut/slot_grid.hpp"
 #include <cstddef>
 namespace mincut {
 
-inline auto slice_bisection(const Netlist &netlist, const SlotGrid &grid)
+inline auto slice_bisection(const Netlist &netlist, const SlotGrid &grid,
+                            Partitioner partitioner = Partitioner::FM)
     -> Vector<SlotRange> {
   const std::size_t n_cells = netlist.graph.n_cells();
   Block rest(grid.whole(), {});
@@ -24,7 +26,7 @@ inline auto slice_bisection(const Netlist &netlist, const SlotGrid &grid)
   const std::size_t n_rows = grid.whole().row1;
   for (std::size_t line = 1; line < n_rows; line++) {
     const auto [row, above] =
-        cut_block_at(netlist, rest, cell_slots, grid, line, false);
+        cut_block_at(netlist, rest, cell_slots, grid, line, false, partitioner);
     rows.push_back(row);
     for (const auto &cell : row.cells)
       cell_slots[cell] = row.slots;
@@ -34,7 +36,7 @@ inline auto slice_bisection(const Netlist &netlist, const SlotGrid &grid)
   }
   rows.push_back(rest);
 
-  cut_until_done(netlist, grid, rows, cell_slots, {true});
+  cut_until_done(netlist, grid, rows, cell_slots, {true}, partitioner);
 
   return cell_slots;
 }
