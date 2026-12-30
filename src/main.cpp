@@ -36,9 +36,10 @@ void write_positions(odb::dbBlock *block,
 int main(int argc, char *argv[]) {
   const auto usage = [&](std::ostream &out) {
     out << "Usage: " << argv[0]
-        << " <design.odb> [--algorithm gordian|mincut]"
+        << " <design.odb> [--algorithm gordian|mincut|mincut-slice]"
         << " [--io-mode fixed|skip] [--write-db <out.odb>]\n"
-        << "  --algorithm: gordian (default) or mincut (Breuer's min-cut)\n"
+        << "  --algorithm: gordian (default), mincut (Breuer's min-cut,\n"
+        << "               quadrature) or mincut-slice (slice/bisection)\n"
         << "  fixed (default): use positioned IOs as fixed anchors\n"
         << "  skip: omit IO endpoints for preliminary cell placement\n"
         << "  --write-db: write the final global placement to a NEW ODB file\n"
@@ -61,7 +62,8 @@ int main(int argc, char *argv[]) {
     if (flag == "--io-mode" && (value == "fixed" || value == "skip")) {
       io_mode = value == "fixed" ? gordian::IoMode::FIXED : gordian::IoMode::SKIP;
     } else if (flag == "--algorithm" &&
-               (value == "gordian" || value == "mincut")) {
+               (value == "gordian" || value == "mincut" ||
+                value == "mincut-slice")) {
       algorithm = value;
     } else if (flag == "--write-db" && !value.empty()) {
       output_db = value;
@@ -99,6 +101,8 @@ int main(int argc, char *argv[]) {
     };
     if (algorithm == "mincut") {
       place(mincut::Solver(block, io_mode));
+    } else if (algorithm == "mincut-slice") {
+      place(mincut::Solver(block, io_mode, mincut::CutOrder::SliceBisection));
     } else {
       place(gordian::Solver(block, io_mode));
     }

@@ -51,16 +51,16 @@ IMAGE_FORMATS ?= png pdf
 RENDER_JOBS ?= 0
 # fixed: post-IO placement; skip: preliminary placement without IO endpoints.
 IO_MODE ?= fixed
-# gordian or mincut. Min-cut writes no trace yet: only its final placement is
+# gordian, mincut (quadrature) or mincut-slice. Min-cut writes no trace yet: only its final placement is
 # available, so `run` exports nothing and `bench`/`full` skip the trace images.
 ALGORITHM ?= gordian
-ifeq ($(filter $(ALGORITHM),gordian mincut),)
-$(error Unknown ALGORITHM '$(ALGORITHM)'. Use gordian or mincut)
+ifeq ($(filter $(ALGORITHM),gordian mincut mincut-slice),)
+$(error Unknown ALGORITHM '$(ALGORITHM)'. Use gordian, mincut or mincut-slice)
 endif
 # A fresh directory per invocation: the collector never overwrites a run.
 # Set TRACE_DIR= to disable collection and image export, or choose a new path explicitly.
 # Named <design>-<unique timestamp>, e.g. build/traces/picorv32-20261120-130501-123456789.
-TRACE_DIR ?= build/traces/$(DESIGN)$(if $(filter mincut,$(ALGORITHM)),-mincut)-$(shell date +%Y%m%d-%H%M%S-%N)
+TRACE_DIR ?= build/traces/$(DESIGN)$(if $(filter-out gordian,$(ALGORITHM)),-$(ALGORITHM))-$(shell date +%Y%m%d-%H%M%S-%N)
 BENCH_REF = "$(PYTHON)" scripts/bench.py reference --design "$(DESIGN)" --platform "$(PLATFORM)" --orfs "$(ORFS_FLOW)"
 
 .PHONY: all configure build run run-debug clean help bench bench-reference designs full
@@ -99,7 +99,7 @@ full: build
 	@trace_dir="$(TRACE_DIR)"; \
 	test -n "$$trace_dir" || { echo "full needs a TRACE_DIR"; exit 1; }; \
 	printf 'Run folder: %s\n' "$$trace_dir"; \
-	if test "$(ALGORITHM)" = mincut; then mkdir -p "$$trace_dir" || exit $$?; fi; \
+	if test "$(ALGORITHM)" != gordian; then mkdir -p "$$trace_dir" || exit $$?; fi; \
 	GP_TRACE_DIR="$$trace_dir" "$(BUILD_DIR)/odb_hello" "$(ODB)" --algorithm "$(ALGORITHM)" --io-mode "$(IO_MODE)" \
 		--write-db "$$trace_dir/global_placement.odb" || exit $$?; \
 	if test "$(ALGORITHM)" = gordian; then \
@@ -120,7 +120,7 @@ bench: build
 	@trace_dir="$(TRACE_DIR)"; \
 	test -n "$$trace_dir" || { echo "bench needs a TRACE_DIR"; exit 1; }; \
 	printf 'Placement trace: %s\n' "$$trace_dir"; \
-	if test "$(ALGORITHM)" = mincut; then mkdir -p "$$trace_dir" || exit $$?; fi; \
+	if test "$(ALGORITHM)" != gordian; then mkdir -p "$$trace_dir" || exit $$?; fi; \
 	GP_TRACE_DIR="$$trace_dir" "$(BUILD_DIR)/odb_hello" "$(ODB)" --algorithm "$(ALGORITHM)" --io-mode "$(IO_MODE)" \
 		--write-db "$$trace_dir/global_placement.odb" || exit $$?; \
 	$(BENCH_REF) || exit $$?; \
@@ -151,7 +151,7 @@ help:
 		'make run-debug ODB=path  Debug another compatible ODB file' \
 		'make run gcd         Run another design (any of: make designs); prefixes work' \
 		'make bench gcd       Place, legalise with OpenROAD, scorecard vs references' \
-		'make bench gcd ALGORITHM=mincut  Benchmark min-cut instead of GORDIAN' \
+		'make bench gcd ALGORITHM=mincut  Benchmark min-cut (or mincut-slice) instead of GORDIAN' \
 		'make full gcd        run + bench in one folder (one placer run)' \
 		'make bench-reference gcd  Build cached OpenROAD references once' \
 		'make designs         List designs with ORFS results' \
@@ -163,4 +163,4 @@ help:
 		'make run IO_MODE=fixed ODB=path  Run an IO-aware placement input' \
 		'make run IO_MODE=skip ODB=path   Run a pre-IO placement input' \
 		'make clean           Clean selected configuration; retain the other builds' \
-		'Overrides: DEBUG (0/1), BUILD_DIR, BUILD_TYPE, GENERATOR, JOBS, CMAKE, GDB, PYTHON, GP_DEPENDENCY_CACHE, ODB, IO_MODE (fixed|skip), ALGORITHM (gordian|mincut), TRACE_DIR, IMAGE_FORMATS, RENDER_JOBS'
+		'Overrides: DEBUG (0/1), BUILD_DIR, BUILD_TYPE, GENERATOR, JOBS, CMAKE, GDB, PYTHON, GP_DEPENDENCY_CACHE, ODB, IO_MODE (fixed|skip), ALGORITHM (gordian|mincut|mincut-slice), TRACE_DIR, IMAGE_FORMATS, RENDER_JOBS'

@@ -1,8 +1,9 @@
-// Tests for quadrature: cutting the whole grid until every cell has exactly one
-// free slot of its own.
+// Tests for quadrature and slice/bisection: cutting the whole grid until every
+// cell has exactly one free slot of its own.
 #include "mincut/hypergraph.hpp"
 #include "mincut/netlist.hpp"
 #include "mincut/quadrature.hpp"
+#include "mincut/slice_bisection.hpp"
 #include "mincut/slot_grid.hpp"
 #include <cstddef>
 #include <iostream>
@@ -13,6 +14,7 @@ namespace {
 using mincut::Hypergraph;
 using mincut::Netlist;
 using mincut::quadrature;
+using mincut::slice_bisection;
 using mincut::SlotGrid;
 using mincut::SlotRange;
 using Ids = Vector<std::size_t>;
@@ -75,7 +77,8 @@ auto random_grids_are_legal() -> bool {
         for (std::size_t net = 0; net < n_cells; ++net) {
           add_net(netlist, {random() % n_cells, random() % n_cells}, {});
         }
-        if (!is_legal(quadrature(netlist, grid), grid, n_cells)) {
+        if (!is_legal(quadrature(netlist, grid), grid, n_cells) ||
+            !is_legal(slice_bisection(netlist, grid), grid, n_cells)) {
           std::cout << "not legal: " << n_cells << " cells on " << n_cols
                     << " x " << n_rows << " slots\n";
           return false;
@@ -137,6 +140,26 @@ auto second_sweep_improves() -> bool {
          cell_slots[1].row0 == 1;
 }
 
+// Two columns and three rows. Every cell is pinned to the centre of one slot, so
+// slicing has to find its row and bisecting its column.
+auto slices_find_rows_and_columns() -> bool {
+  const SlotGrid grid(2, 3, 100, 50, 10, 2);
+  const Vector<Pair<std::size_t>> expected{{1, 2}, {0, 0}, {1, 1},
+                                           {0, 2}, {1, 0}, {0, 1}};
+  Netlist netlist{Hypergraph(6), {}};
+  for (std::size_t cell = 0; cell < 6; ++cell) {
+    const auto [col, row] = expected[cell];
+    add_net(netlist, {cell}, {grid.slot_centre(col, row)});
+  }
+  const auto cell_slots = slice_bisection(netlist, grid);
+  bool ok = is_legal(cell_slots, grid, 6);
+  for (std::size_t cell = 0; ok && cell < 6; ++cell) {
+    ok = cell_slots[cell].col0 == expected[cell].first &&
+         cell_slots[cell].row0 == expected[cell].second;
+  }
+  return ok;
+}
+
 auto too_many_cells_throw() -> bool {
   try {
     (void)quadrature({Hypergraph(5), {}}, SlotGrid(2, 2));
@@ -150,8 +173,10 @@ auto too_many_cells_throw() -> bool {
 int main() {
   bool ok = check(cells_find_their_slots(), "cells find their slots");
   ok = check(second_sweep_improves(), "second sweep") && ok;
+  ok = check(slices_find_rows_and_columns(), "slice/bisection") && ok;
   ok = check(random_grids_are_legal(), "random grids") && ok;
-  ok = check(quadrature({Hypergraph(0), {}}, SlotGrid(3, 2)).empty(),
+  ok = check(quadrature({Hypergraph(0), {}}, SlotGrid(3, 2)).empty() &&
+                 slice_bisection({Hypergraph(0), {}}, SlotGrid(3, 2)).empty(),
              "no cells") && ok;
   ok = check(too_many_cells_throw(), "more cells than free slots") && ok;
 
