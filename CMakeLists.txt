@@ -111,6 +111,12 @@ if(BUILD_TESTING)
   target_compile_options(make_slot_grid_smoke PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME make_slot_grid_smoke COMMAND make_slot_grid_smoke)
 
+  add_executable(netlist_smoke tests/netlist_smoke.cpp)
+  target_include_directories(netlist_smoke PRIVATE src)
+  target_link_libraries(netlist_smoke PRIVATE opendb_core Eigen3::Eigen placement_openmp)
+  target_compile_options(netlist_smoke PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME netlist_smoke COMMAND netlist_smoke)
+
   add_executable(module_registry_views tests/module_registry_views.cpp)
   target_include_directories(module_registry_views PRIVATE src)
   target_link_libraries(module_registry_views PRIVATE opendb_core)
