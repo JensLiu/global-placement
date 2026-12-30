@@ -1,0 +1,78 @@
+name: tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A new push to a branch stops the older run of that branch.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cpp:
+    name: C++ (${{ matrix.build_type }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Debug also runs the assertions, for example those of Eigen.
+        build_type: [Release, Debug]
+    env:
+      LIBRARIES: ${{ github.workspace }}/build/libraries
+      CCACHE_DIR: ${{ github.workspace }}/build/ccache
+      CCACHE_MAXSIZE: 500M
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install tools
+        run: sudo apt-get update && sudo apt-get install -y ccache cmake g++ ninja-build
+      - uses: actions/cache@v6
+        id: libraries
+        with:
+          path: build/libraries
+          key: libraries-${{ hashFiles('scripts/fetch_dependencies.sh') }}
+      - name: Download libraries
+        if: steps.libraries.outputs.cache-hit != 'true'
+        run: scripts/fetch_dependencies.sh "$LIBRARIES"
+      # OpenDB takes most of the build time; ccache keeps what did not change.
+      - uses: actions/cache@v6
+        with:
+          path: build/ccache
+          key: ccache-${{ matrix.build_type }}-${{ github.sha }}
+          restore-keys: ccache-${{ matrix.build_type }}-
+      - name: Build
+        run: |
+          cmake -S . -B build/${{ matrix.build_type }} -G Ninja \
+            -DCMAKE_BUILD_TYPE=${{ matrix.build_type }} \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DGP_DEPENDENCY_CACHE="$LIBRARIES"
+          cmake --build build/${{ matrix.build_type }}
+      - name: Test
+        run: ctest --test-dir build/${{ matrix.build_type }} --output-on-failure
+
+  python:
+    name: Python
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      # Ubuntu's own Matplotlib is older than 3.9, which the trace viewer needs.
+      - name: Install tools
+        run: |
+          sudo apt-get update && sudo apt-get install -y cmake make ninja-build
+          python -m pip install "matplotlib>=3.9"
+      # test_gdb_dap_bridge.py is left out: scripts/gdb_dap_bridge.py is not in git.
+      - name: Test
+        run: |
+          status=0
+          for test in test_bench test_make_build_variants test_placement_trace; do
+            python -m unittest discover -s tests -p "$test.py" || status=1
+          done
+          exit $status
