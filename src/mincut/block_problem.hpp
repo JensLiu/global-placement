@@ -2,12 +2,19 @@
 
 #include "commmon.h"
 #include "mincut/block.hpp"
+#include "mincut/gkl.hpp"
 #include "mincut/hypergraph.hpp"
 #include "mincut/netlist.hpp"
 #include "mincut/slot_grid.hpp"
 #include <algorithm>
 #include <cstddef>
+#include <optional>
+#include <stdexcept>
+#include <utility>
 namespace mincut {
+
+// vertices for everything outside the block: one on the left, one on the right
+inline constexpr std::size_t n_outside = 2;
 
 inline auto nets_of_cells(const Hypergraph &graph,
                           const Vector<std::size_t> &cells)
@@ -34,7 +41,7 @@ inline auto make_block_graph(const Netlist &netlist, const Block &block,
   const std::size_t outside_left = n_cells;
   const std::size_t outside_right = n_cells + 1;
   const double line_xy = grid.line_position(line, vertical);
-  Hypergraph graph(n_cells + 2 + n_dummies);
+  Hypergraph graph(n_cells + n_outside + n_dummies);
 
   Map<std::size_t, std::size_t> position;
   for (std::size_t i = 0; i < n_cells; i++) {
@@ -71,4 +78,50 @@ inline auto make_block_graph(const Netlist &netlist, const Block &block,
 
   return graph;
 }
+
+inline auto initial_sides(std::size_t n_cells, std::size_t n_dummies,
+                          std::size_t n_left) -> Vector<Side> {
+  if (n_left > n_cells + n_dummies)
+    throw std::invalid_argument("initial_sides: not enough vertices");
+  Vector<Side> res(n_cells + n_outside + n_dummies, Side::Right);
+
+  res[n_cells] = Side::Left; // outside left
+
+  for (std::size_t i = 0; i < n_left; i++) {
+    const std::size_t vertex = i < n_cells ? i : i + n_outside;
+    res[vertex] = Side::Left;
+  }
+  return res;
+}
+
+inline auto cut_block(const Netlist &netlist, const Block &block,
+                      const Vector<SlotRange> &cell_slots, const SlotGrid &grid,
+                      bool vertical) -> std::optional<std::pair<Block, Block>> {
+  auto line = grid.bisect(block.slots, vertical);
+  if (!line)
+    return std::nullopt;
+  const std::size_t n_cells = block.cells.size();
+  const std::size_t n_free = grid.available(block.slots);
+  if (n_cells > n_free)
+    throw std::invalid_argument("cut_block: more cells than free slots");
+  std::size_t dummies = n_free - n_cells;
+  // free slots on the left
+  SlotRange left = block.slots;
+  if (vertical)
+    left.col1 = *line;
+  else
+    left.row1 = *line;
+  std::size_t left_free = grid.available(left);
+  const Hypergraph graph = make_block_graph(netlist, block, cell_slots, grid,
+                                            *line, vertical, dummies);
+
+  auto side = initial_sides(n_cells, dummies, left_free);
+  Vector<bool> locked(graph.n_cells(), false);
+  locked[n_cells] = true;     // outside left
+  locked[n_cells + 1] = true; // outside right
+
+  auto res = gkl(graph, side, locked);
+  return split_block(block, *line, vertical, res.side);
+}
+
 } // namespace mincut
