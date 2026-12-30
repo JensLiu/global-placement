@@ -1,6 +1,6 @@
 // Region splitting and centre-of-gravity targets must respect fixed macros.
 #include "database/module_registry.hpp"
-#include "gordian/region.hpp"
+#include "database/region.hpp"
 #include "utl/Logger.h"
 
 #include <cmath>
@@ -19,9 +19,9 @@ void near(double actual, double expected, const char *what) {
   }
 }
 using Partitioner =
-    gordian::RegionPartitioner<gordian::RegionPartitionPolicy::Naive>;
+    database::RegionPartitioner<database::RegionPartitionPolicy::Naive>;
 
-double movable_area(const gordian::Region &region) {
+double movable_area(const database::Region &region) {
   double total = 0;
   for (const auto *m : region.movable_modules) {
     total += m->get_area();
@@ -31,8 +31,8 @@ double movable_area(const gordian::Region &region) {
 
 // Children tile the parent, get free area in proportion to their cell area,
 // and their targets average to the parent's target.
-void check_split(const gordian::Region &parent, const gordian::Region &low,
-                 const gordian::Region &high) {
+void check_split(const database::Region &parent, const database::Region &low,
+                 const database::Region &high) {
   const double free = parent.get_free_area();
   const double alpha = movable_area(low) / movable_area(parent);
   near(low.get_area() + high.get_area(), parent.get_area(), "tiling");
@@ -67,9 +67,9 @@ int main() try {
     inst->setLocation(coordinate(rng), coordinate(rng));
     inst->setPlacementStatus(odb::dbPlacementStatus::PLACED);
   }
-  gordian::ModuleRegistry registry;
-  registry.collect(block, gordian::IoMode::SKIP);
-  gordian::Region root;
+  database::ModuleRegistry registry;
+  registry.collect(block, database::IoMode::SKIP);
+  database::Region root;
   root.x_min = root.y_min = 0;
   root.x_max = root.y_max = 1000;
   for (const auto &m : registry.movable_modules()) {
@@ -97,9 +97,9 @@ int main() try {
                             {350, 700, 600, 950},
                             {700, 0, 1000, 250},
                             {100, 100, 220, 300}});
-  std::vector<gordian::Region> regions{root};
+  std::vector<database::Region> regions{root};
   for (int level = 0; level < 5; ++level) {
-    std::vector<gordian::Region> next;
+    std::vector<database::Region> next;
     for (const auto &region : regions) {
       const auto split = Partitioner(region, level % 2 == 0).partition();
       if (!split) {

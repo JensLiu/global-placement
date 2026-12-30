@@ -1,7 +1,8 @@
 #pragma once
 
 #include "commmon.h"
-#include "gordian/core_region.hpp"
+#include "database/core_region.hpp"
+#include "database/input_checks.hpp"
 #include "odb/db.h"
 
 #include "database/module_ref.hpp"
@@ -10,7 +11,7 @@
 #include "gordian/constraint_system_builder.hpp"
 #include "gordian/constraint_system_solver.hpp"
 #include "gordian/global_parameter_builder.hpp"
-#include "gordian/region.hpp"
+#include "database/region.hpp"
 #include "tracer/placement_tracer.hpp"
 
 #include <Eigen/Dense>
@@ -24,11 +25,12 @@
 #include <string>
 
 namespace gordian {
+using namespace database;
 
 class Solver {
 
 public:
-  using IoMode = gordian::IoMode;
+  using IoMode = database::IoMode;
 
   Solver(odb::dbBlock *block, IoMode io_mode = IoMode::FIXED)
       : io_mode__(io_mode), block__(block) {
@@ -40,22 +42,6 @@ public:
     parameters__ = GlobalParameterBuilder::build_parallel(
         block__, module_registry__, io_mode__);
     std::cout << "Finished building" << std::endl;
-  }
-
-  static auto input_validity_checker__(odb::dbBlock *block) -> bool {
-    return disallow_multiple_site_template(block);
-  }
-
-  static auto disallow_multiple_site_template(odb::dbBlock *block) -> bool {
-    std::map<std::string, int> sites;
-    for (const auto row : block->getRows()) {
-      ++sites[row->getSite()->getName()];
-    }
-    const bool single_template = sites.size() == 1;
-    if (!single_template) {
-      std::cout << "Input is not single template\n";
-    }
-    return single_template;
   }
 
   void construct_module_data__() {

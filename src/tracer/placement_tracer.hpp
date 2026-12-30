@@ -1,7 +1,7 @@
 #pragma once
 
 #include "database/module_registry.hpp"
-#include "gordian/region.hpp"
+#include "database/region.hpp"
 
 #include <Eigen/Core>
 #include <array>
@@ -14,6 +14,7 @@
 #include <vector>
 
 namespace gordian::tracer {
+using namespace database;
 
 class PlacementMetrics; // placement_metrics.hpp
 class MetricsWriter;
