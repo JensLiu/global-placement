@@ -1,0 +1,122 @@
+// Tests for the graph used to cut one block (step 2.2 of the paper): its cells,
+// one vertex for everything outside on each side of the line, and dummies.
+#include "mincut/block.hpp"
+#include "mincut/block_problem.hpp"
+#include "mincut/hypergraph.hpp"
+#include "mincut/netlist.hpp"
+#include "mincut/slot_grid.hpp"
+#include <cstddef>
+#include <iostream>
+
+namespace {
+using mincut::Block;
+using mincut::Hypergraph;
+using mincut::make_block_graph;
+using mincut::nets_of_cells;
+using mincut::Netlist;
+using mincut::SlotGrid;
+using mincut::SlotRange;
+using Ids = Vector<std::size_t>;
+using Pins = Vector<Pair<double>>;
+
+auto check(bool ok, const char *name) -> bool {
+  if (!ok) {
+    std::cout << "failed: " << name << '\n';
+  }
+  return ok;
+}
+
+void add_net(Netlist &netlist, const Ids &cells, const Pins &pins) {
+  netlist.graph.add_net(cells);
+  netlist.fixed_pins.push_back(pins);
+}
+
+auto graph_is(const Hypergraph &graph, std::size_t n_vertices,
+              const Vector<Ids> &nets) -> bool {
+  bool ok = graph.n_cells() == n_vertices && graph.n_nets() == nets.size();
+  for (std::size_t net = 0; ok && net < nets.size(); ++net) {
+    ok = graph.cells_of(net) == nets[net];
+  }
+  if (!ok) {
+    std::cout << "got " << graph.n_cells() << " vertices and nets";
+    for (std::size_t net = 0; net < graph.n_nets(); ++net) {
+      std::cout << " {";
+      for (const auto vertex : graph.cells_of(net)) {
+        std::cout << ' ' << vertex;
+      }
+      std::cout << " }";
+    }
+    std::cout << '\n';
+  }
+  return ok;
+}
+} // namespace
+
+int main() {
+  Hypergraph ring(4);
+  ring.add_net({0, 1});
+  ring.add_net({1, 2});
+  ring.add_net({2, 3});
+  ring.add_net({0, 3});
+  bool ok = check(nets_of_cells(ring, {0, 1}) == Ids{0, 1, 3} &&
+                      nets_of_cells(ring, {2}) == Ids{1, 2} &&
+                      nets_of_cells(ring, {}).empty(),
+                  "nets_of_cells");
+
+  // 8 x 6 slots of 10 x 2, with the lower left corner at (100, 50), so that
+  // line numbers and coordinates cannot be confused. The block to cut covers
+  // columns 2..5 and rows 1..4 and holds the cells 7, 3 and 9. In its graph
+  // these are 0, 1 and 2; 3 is outside left (or below), 4 outside right (or
+  // above).
+  const SlotGrid grid(8, 6, 100, 50, 10, 2);
+  const Block block{{2, 6, 1, 5}, {7, 3, 9}};
+  Vector<SlotRange> cell_slots(10, SlotRange{0, 8, 0, 6});
+  for (const auto cell : block.cells) {
+    cell_slots[cell] = block.slots;
+  }
+  cell_slots[0] = {0, 2, 0, 1}; // left of and below both lines
+  cell_slots[1] = {6, 8, 5, 6}; // right of and above both lines
+  cell_slots[2] = {0, 8, 0, 6}; // crosses both lines
+  cell_slots[4] = {0, 4, 3, 6}; // touches both lines: left of one, above other
+
+  // Vertical line 4 is at x = 140, horizontal line 3 at y = 56.
+  {
+    Netlist netlist{Hypergraph(10), {}};
+    add_net(netlist, {7, 3}, {});
+    add_net(netlist, {0, 1}, {{100, 50}}); // does not touch the block
+    add_net(netlist, {0, 7}, {});
+    add_net(netlist, {1, 3}, {});
+    add_net(netlist, {2, 9}, {}); // cell 2 could end up on either side
+    add_net(netlist, {4, 9}, {});
+    add_net(netlist, {0, 1, 7, 9}, {});
+    ok = check(graph_is(make_block_graph(netlist, block, cell_slots, grid, 4,
+                                         true, 2),
+                        7,
+                        {{0, 1}, {0, 3}, {1, 4}, {2}, {2, 3}, {0, 2, 3, 4}}),
+               "cells, vertical cut") && ok;
+    ok = check(graph_is(make_block_graph(netlist, block, cell_slots, grid, 3,
+                                         false, 0),
+                        5,
+                        {{0, 1}, {0, 3}, {1, 4}, {2}, {2, 4}, {0, 2, 3, 4}}),
+               "cells, horizontal cut") && ok;
+  }
+  {
+    Netlist netlist{Hypergraph(10), {}};
+    add_net(netlist, {7}, {{139, 57}});             // left, above
+    add_net(netlist, {3}, {{141, 55}});             // right, below
+    add_net(netlist, {9}, {{140, 56}});             // exactly on both lines
+    add_net(netlist, {7}, {{101, 51}, {102, 52}});  // two pins, same side
+    add_net(netlist, {3, 9}, {{101, 51}, {179, 61}}); // both sides
+    ok = check(graph_is(make_block_graph(netlist, block, cell_slots, grid, 4,
+                                         true, 0),
+                        5, {{0, 3}, {1, 4}, {2, 4}, {0, 3}, {1, 2, 3, 4}}),
+               "fixed pins, vertical cut") && ok;
+    ok = check(graph_is(make_block_graph(netlist, block, cell_slots, grid, 3,
+                                         false, 0),
+                        5, {{0, 4}, {1, 3}, {2, 4}, {0, 3}, {1, 2, 3, 4}}),
+               "fixed pins, horizontal cut") && ok;
+  }
+
+  std::cout << (ok ? "PASS\n" : "FAIL\n");
+  return ok ? 0 : 1;
+}
