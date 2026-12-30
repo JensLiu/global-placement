@@ -1,0 +1,51 @@
+#pragma once
+
+#include "database/io_mode.hpp"
+#include "database/module_registry.hpp"
+#include "gordian/core_region.hpp"
+#include "gordian/solver.hpp"
+#include "mincut/make_slot_grid.hpp"
+#include "mincut/netlist.hpp"
+#include "mincut/quadrature.hpp"
+#include <odb/db.h>
+#include <stdexcept>
+namespace mincut {
+
+class Solver {
+public:
+  Solver(odb::dbBlock *block, gordian::IoMode io_mode) : block__(block) {
+    if (!gordian::Solver::input_validity_checker__(block))
+      throw std::runtime_error("Unsupported input");
+    registry__.collect(block, io_mode);
+  }
+
+  void run() {
+    const std::size_t n_cells = registry__.n_movable_modules();
+    const double row_height =
+        (*block__->getRows().begin())->getSite()->getHeight();
+
+    // chip area and macros
+    auto chip = gordian::make_core_region(block__, registry__);
+
+    auto grid = make_slot_grid(chip, n_cells, row_height);
+
+    auto netlist = build_netlist(block__, registry__);
+
+    auto ranges = quadrature(netlist, grid);
+    auto cells_pos = cell_positions(ranges, grid);
+
+    for (std::size_t cell = 0; cell < n_cells; cell++) {
+      registry__.place_module(cell, cells_pos[cell].first,
+                              cells_pos[cell].second);
+    }
+  }
+
+  auto registry() const -> const gordian::ModuleRegistry & {
+    return registry__;
+  }
+
+private:
+  odb::dbBlock *block__;
+  gordian::ModuleRegistry registry__;
+};
+} // namespace mincut
