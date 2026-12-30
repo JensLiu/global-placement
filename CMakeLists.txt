@@ -117,6 +117,12 @@ if(BUILD_TESTING)
   target_compile_options(netlist_smoke PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME netlist_smoke COMMAND netlist_smoke)
 
+  add_executable(block_problem_smoke tests/block_problem_smoke.cpp)
+  target_include_directories(block_problem_smoke PRIVATE src)
+  target_link_libraries(block_problem_smoke PRIVATE opendb_core Eigen3::Eigen placement_openmp)
+  target_compile_options(block_problem_smoke PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME block_problem_smoke COMMAND block_problem_smoke)
+
   add_executable(module_registry_views tests/module_registry_views.cpp)
   target_include_directories(module_registry_views PRIVATE src)
   target_link_libraries(module_registry_views PRIVATE opendb_core)

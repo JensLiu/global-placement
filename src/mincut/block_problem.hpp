@@ -33,6 +33,7 @@ inline auto make_block_graph(const Netlist &netlist, const Block &block,
   const std::size_t n_cells = block.cells.size();
   const std::size_t outside_left = n_cells;
   const std::size_t outside_right = n_cells + 1;
+  const double line_xy = grid.line_position(line, vertical);
   Hypergraph graph(n_cells + 2 + n_dummies);
 
   Map<std::size_t, std::size_t> position;
@@ -60,7 +61,6 @@ inline auto make_block_graph(const Netlist &netlist, const Block &block,
     for (const auto &[x, y] : netlist.fixed_pins[net]) {
       // fixed pin
       const double coordinate = vertical ? x : y;
-      const double line_xy = grid.line_position(line, vertical);
       if (coordinate < line_xy)
         small.push_back(outside_left);
       else

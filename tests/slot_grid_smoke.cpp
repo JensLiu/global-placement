@@ -132,6 +132,12 @@ int main() {
                  centre_is(chip, 2, 0, 9.375, 1) &&
                  centre_is(shifted, 2, 1, 109.375, 53),
              "slot_centre") && ok;
+  ok = check(near(chip.line_position(2, true), 7.5) &&
+                 near(chip.line_position(3, false), 6) &&
+                 near(shifted.line_position(2, true), 107.5) &&
+                 near(shifted.line_position(0, false), 50) && // bottom edge
+                 near(shifted.line_position(8, true), 130),   // right edge
+             "line_position") && ok;
 
   // A macro over x = 10..20, y = 0..4.
   ok = check(near(chip.covered(2, 0, 10, 0, 20, 4), 1.0 / 3) && // left edge
