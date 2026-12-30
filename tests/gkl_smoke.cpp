@@ -128,12 +128,24 @@ int main() {
                       !again.changed && again.side == solved.side &&
                       stuck.cut == 2 && !stuck.changed && stuck.side == start;
 
+  // Empty slots are dummies: vertices without nets. Swapping cells 0 and 1
+  // cannot help; moving one of them into the other side's empty slot can.
+  mincut::Hypergraph with_dummies(4); // cells 0 and 1, dummies 2 and 3
+  with_dummies.add_net({0, 1});
+  const auto moved = mincut::gkl(with_dummies, start, free_cells);
+  const bool dummy_ok =
+      mincut::swap_gain(with_dummies, start, 0, 1) == 0 &&
+      mincut::swap_gain(with_dummies, start, 0, 3) == 1 && moved.changed &&
+      moved.cut == 0 && moved.side[0] == moved.side[1] &&
+      moved.side[2] == moved.side[3] && moved.side[0] != moved.side[2];
+
   const bool throws_ok =
       throws_invalid([&] { (void)mincut::swap_gain(small, {L, L, L}, 0, 1); }) &&
       throws_invalid([&] { (void)mincut::gkl(pairs, {L, R}, free_cells); }) &&
       throws_invalid([&] { (void)mincut::gkl(pairs, start, {false}); });
 
   ok = check(gkl_ok, "gkl") && ok;
+  ok = check(dummy_ok, "dummies") && ok;
   ok = check(throws_ok, "invalid arguments") && ok;
   std::cout << (ok ? "PASS\n" : "FAIL\n");
   return ok ? 0 : 1;

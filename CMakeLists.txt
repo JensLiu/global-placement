@@ -93,6 +93,12 @@ if(BUILD_TESTING)
   target_compile_options(gkl_smoke PRIVATE -Wall -Wextra -Wpedantic)
   add_test(NAME gkl_smoke COMMAND gkl_smoke)
 
+  add_executable(slot_grid_smoke tests/slot_grid_smoke.cpp)
+  target_include_directories(slot_grid_smoke PRIVATE src)
+  target_link_libraries(slot_grid_smoke PRIVATE Eigen3::Eigen)
+  target_compile_options(slot_grid_smoke PRIVATE -Wall -Wextra -Wpedantic)
+  add_test(NAME slot_grid_smoke COMMAND slot_grid_smoke)
+
   add_executable(module_registry_views tests/module_registry_views.cpp)
   target_include_directories(module_registry_views PRIVATE src)
   target_link_libraries(module_registry_views PRIVATE opendb_core)
