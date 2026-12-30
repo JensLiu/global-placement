@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <optional>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 namespace mincut {
 
@@ -163,6 +164,45 @@ inline auto cut_block(const Netlist &netlist, const Block &block,
 
   auto res = gkl(graph, side, locked);
   return split_block(block, *line, vertical, res.side);
+}
+
+inline auto recut_block(const Netlist &netlist, Block &first, Block &second,
+                        const Vector<SlotRange> &cell_slots,
+                        const SlotGrid &grid, bool vertical) -> bool {
+  auto line = vertical ? second.slots.col0 : second.slots.row0;
+  Block whole = first;
+  if (vertical)
+    whole.slots.col1 = second.slots.col1;
+  else
+    whole.slots.row1 = second.slots.row1;
+  for (const auto &cell : second.cells) {
+    whole.cells.push_back(cell);
+  }
+
+  std::size_t dummies_whole = grid.available(whole.slots) - whole.cells.size();
+  std::size_t dummies_left = grid.available(first.slots) - first.cells.size();
+
+  const Hypergraph graph = make_block_graph(netlist, whole, cell_slots, grid,
+                                            line, vertical, dummies_whole);
+
+  const std::size_t n_cells = whole.cells.size();
+  Vector<Side> side(graph.n_cells(), Side::Right);
+  side[n_cells] = Side::Left; // outside left
+  for (std::size_t i = 0; i < first.cells.size(); i++) {
+    side[i] = Side::Left;
+  }
+  for (std::size_t i = 0; i < dummies_left; i++) {
+    side[i + n_cells + n_outside] = Side::Left;
+  }
+
+  Vector<bool> locked(graph.n_cells(), false);
+  locked[n_cells] = true;
+  locked[n_cells + 1] = true;
+  const auto res = gkl(graph, side, locked);
+  if (!res.changed)
+    return false;
+  std::tie(first, second) = split_block(whole, line, vertical, res.side);
+  return true;
 }
 
 } // namespace mincut

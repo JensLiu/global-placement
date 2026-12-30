@@ -116,6 +116,27 @@ auto cells_find_their_slots() -> bool {
   return true;
 }
 
+// Two columns of two slots. Cell 0 is pulled up and down equally by its own
+// pins, and also connected to cell 1, which belongs in the upper right slot.
+// The left column is cut first, when the place of cell 1 is still unknown, so
+// only a second sweep moves cell 0 up.
+auto second_sweep_improves() -> bool {
+  const SlotGrid grid(2, 2, 100, 50, 10, 2);
+  const Pair<double> left_low{100, 50}, left_high{100, 54};
+  const Pair<double> right_high{120, 54};
+  Netlist netlist{Hypergraph(2), {}};
+  for (int i = 0; i < 2; ++i) {
+    add_net(netlist, {0}, {left_low});
+    add_net(netlist, {0}, {left_high});
+    add_net(netlist, {1}, {right_high});
+  }
+  add_net(netlist, {0, 1}, {});
+  const auto cell_slots = quadrature(netlist, grid);
+  return is_legal(cell_slots, grid, 2) && cell_slots[0].col0 == 0 &&
+         cell_slots[0].row0 == 1 && cell_slots[1].col0 == 1 &&
+         cell_slots[1].row0 == 1;
+}
+
 auto too_many_cells_throw() -> bool {
   try {
     (void)quadrature({Hypergraph(5), {}}, SlotGrid(2, 2));
@@ -128,6 +149,7 @@ auto too_many_cells_throw() -> bool {
 
 int main() {
   bool ok = check(cells_find_their_slots(), "cells find their slots");
+  ok = check(second_sweep_improves(), "second sweep") && ok;
   ok = check(random_grids_are_legal(), "random grids") && ok;
   ok = check(quadrature({Hypergraph(0), {}}, SlotGrid(3, 2)).empty(),
              "no cells") && ok;

@@ -15,11 +15,13 @@
 namespace {
 using mincut::Block;
 using mincut::cut_block;
+using mincut::grown_sides;
 using mincut::Hypergraph;
 using mincut::initial_sides;
 using mincut::make_block_graph;
 using mincut::nets_of_cells;
 using mincut::Netlist;
+using mincut::recut_block;
 using mincut::SlotGrid;
 using mincut::SlotRange;
 using Ids = Vector<std::size_t>;
@@ -92,6 +94,100 @@ auto test_initial_sides() -> bool {
                   "initial_sides");
   return check(throws([] { (void)initial_sides(2, 1, 4); }),
                "initial_sides with too few vertices") && ok;
+}
+
+auto test_grown_sides() -> bool {
+  using Sides = Vector<mincut::Side>;
+  // outside left (4) - 1 - 3 - 0 - 2 - outside right (5)
+  Hypergraph chain(6);
+  chain.add_net({4, 1});
+  chain.add_net({1, 3});
+  chain.add_net({3, 0});
+  chain.add_net({0, 2});
+  chain.add_net({2, 5});
+  bool ok = check(grown_sides(chain, 4, 0) == Sides{R, R, R, R, L, R} &&
+                      grown_sides(chain, 4, 1) == Sides{R, L, R, R, L, R} &&
+                      grown_sides(chain, 4, 2) == Sides{R, L, R, L, L, R} &&
+                      grown_sides(chain, 4, 3) == Sides{L, L, R, L, L, R},
+                  "grown_sides follows the nets");
+
+  // With 0 and 1 on the left, cell 2 shares one net with them and cell 3 two.
+  // The net of 0, 1 and 2 must not count twice.
+  Hypergraph shared(6);
+  shared.add_net({4, 0});
+  shared.add_net({4, 1});
+  shared.add_net({0, 1, 2});
+  shared.add_net({0, 3});
+  shared.add_net({1, 3});
+  ok = check(grown_sides(shared, 4, 3) == Sides{L, L, R, L, L, R},
+             "grown_sides counts a net once") && ok;
+
+  // One cell, "outside" (1 and 2) and three dummies.
+  ok = check(grown_sides(Hypergraph(6), 1, 3) == Sides{L, L, R, L, L, R},
+             "grown_sides with dummies") && ok;
+  return check(throws([&] { (void)grown_sides(chain, 4, 5); }),
+               "grown_sides with too few vertices") && ok;
+}
+
+auto test_recut_block() -> bool {
+  const SlotGrid row(4, 1, 100, 50, 10, 2);
+  const SlotGrid column(1, 4, 100, 50, 10, 2);
+  const SlotRange left{0, 2, 0, 1}, right{2, 4, 0, 1};
+  const SlotRange lower{0, 1, 0, 2}, upper{0, 1, 2, 4};
+  bool ok = true;
+
+  {
+    // All cells are on the wrong side.
+    Netlist netlist{Hypergraph(10), {}};
+    add_net(netlist, {7}, {{140, 58}}); // right, above
+    add_net(netlist, {3}, {{140, 58}});
+    add_net(netlist, {9}, {{100, 50}}); // left, below
+    add_net(netlist, {5}, {{100, 50}});
+    const Vector<SlotRange> cell_slots(10, SlotRange{0, 4, 0, 4});
+    Block first{left, {7, 3}}, second{right, {9, 5}};
+    ok = check(recut_block(netlist, first, second, cell_slots, row, true) &&
+                   block_is(first, left, {9, 5}) &&
+                   block_is(second, right, {7, 3}),
+               "vertical recut") && ok;
+    ok = check(!recut_block(netlist, first, second, cell_slots, row, true) &&
+                   block_is(first, left, {9, 5}) &&
+                   block_is(second, right, {7, 3}),
+               "nothing left to improve") && ok;
+    Block below{lower, {7, 3}}, above{upper, {9, 5}};
+    ok = check(recut_block(netlist, below, above, cell_slots, column, false) &&
+                   block_is(below, lower, {9, 5}) &&
+                   block_is(above, upper, {7, 3}),
+               "horizontal recut") && ok;
+  }
+  {
+    // One empty slot in each half: 9 can join 7 without pushing it out.
+    Netlist netlist{Hypergraph(10), {}};
+    add_net(netlist, {7}, {{100, 51}});
+    add_net(netlist, {9}, {{100, 51}});
+    Block first{left, {7}}, second{right, {9}};
+    ok = check(recut_block(netlist, first, second,
+                           Vector<SlotRange>(10, SlotRange{0, 4, 0, 1}), row,
+                           true) &&
+                   block_is(first, left, {7, 9}) && block_is(second, right, {}),
+               "recut with empty slots") && ok;
+  }
+  {
+    // Cell 2 is in another block. As long as that block crosses the line it
+    // says nothing; once it lies on the right, cell 7 follows it.
+    Netlist netlist{Hypergraph(10), {}};
+    add_net(netlist, {2, 7}, {});
+    Vector<SlotRange> cell_slots(10, SlotRange{0, 4, 0, 1});
+    Block first{left, {7}}, second{right, {3}};
+    ok = check(!recut_block(netlist, first, second, cell_slots, row, true) &&
+                   block_is(first, left, {7}) && block_is(second, right, {3}),
+               "recut without new information") && ok;
+    cell_slots[2] = right;
+    ok = check(recut_block(netlist, first, second, cell_slots, row, true) &&
+                   first.cells.size() + second.cells.size() == 2 &&
+                   !second.cells.empty() && second.cells.front() == 7,
+               "recut with new information") && ok;
+  }
+  return ok;
 }
 
 auto test_cut_block() -> bool {
@@ -252,7 +348,9 @@ int main() {
   }
 
   ok = test_initial_sides() && ok;
+  ok = test_grown_sides() && ok;
   ok = test_cut_block() && ok;
+  ok = test_recut_block() && ok;
 
   std::cout << (ok ? "PASS\n" : "FAIL\n");
   return ok ? 0 : 1;
