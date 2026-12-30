@@ -76,8 +76,24 @@ inline auto best_swap(const Hypergraph &graph, const Vector<Side> &side,
     (side[cell] == Side::Left ? left : right).push_back(cell);
   }
 
+  // sort list, larger D first
+  Vector<int> d(graph.n_cells(), 0);
+  for (const auto &cell : left) {
+    d[cell] = gain(graph, side, cell);
+  }
+  for (const auto &cell : right) {
+    d[cell] = gain(graph, side, cell);
+  }
+  const auto larger = [&](std::size_t x, std::size_t y) { return d[x] > d[y]; };
+  std::stable_sort(left.begin(), left.end(), larger);
+  std::stable_sort(right.begin(), right.end(), larger);
+
   for (const auto &a : left) {
+    if (best && d[a] + d[right.front()] <= best->gain)
+      break;
     for (const auto &b : right) {
+      if (best && d[a] + d[b] <= best->gain)
+        break;
       int g = swap_gain(graph, side, a, b);
       if (!best || g > best->gain) {
         best = Swap{a, b, g};
