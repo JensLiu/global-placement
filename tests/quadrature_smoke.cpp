@@ -13,6 +13,7 @@
 namespace {
 using mincut::Hypergraph;
 using mincut::Netlist;
+using mincut::Partitioner;
 using mincut::quadrature;
 using mincut::slice_bisection;
 using mincut::SlotGrid;
@@ -77,11 +78,15 @@ auto random_grids_are_legal() -> bool {
         for (std::size_t net = 0; net < n_cells; ++net) {
           add_net(netlist, {random() % n_cells, random() % n_cells}, {});
         }
-        if (!is_legal(quadrature(netlist, grid), grid, n_cells) ||
-            !is_legal(slice_bisection(netlist, grid), grid, n_cells)) {
-          std::cout << "not legal: " << n_cells << " cells on " << n_cols
-                    << " x " << n_rows << " slots\n";
-          return false;
+        for (const auto partitioner : {Partitioner::FM, Partitioner::KL}) {
+          if (!is_legal(quadrature(netlist, grid, partitioner), grid,
+                        n_cells) ||
+              !is_legal(slice_bisection(netlist, grid, partitioner), grid,
+                        n_cells)) {
+            std::cout << "not legal: " << n_cells << " cells on " << n_cols
+                      << " x " << n_rows << " slots\n";
+            return false;
+          }
         }
       }
     }

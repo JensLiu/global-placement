@@ -2,10 +2,9 @@
 
 #include "commmon.h"
 #include "mincut/block.hpp"
-#include "mincut/fm.hpp"
-#include "mincut/gkl.hpp"
 #include "mincut/hypergraph.hpp"
 #include "mincut/netlist.hpp"
+#include "mincut/partition.hpp"
 #include "mincut/slot_grid.hpp"
 #include <algorithm>
 #include <cstddef>
@@ -139,7 +138,8 @@ inline auto grown_sides(const Hypergraph &graph, std::size_t n_cells,
 
 inline auto cut_block_at(const Netlist &netlist, const Block &block,
                          const Vector<SlotRange> &cell_slots,
-                         const SlotGrid &grid, std::size_t line, bool vertical)
+                         const SlotGrid &grid, std::size_t line, bool vertical,
+                         Partitioner partitioner = Partitioner::FM)
     -> std::pair<Block, Block> {
   const std::size_t n_cells = block.cells.size();
   const std::size_t n_free = grid.available(block.slots);
@@ -161,22 +161,26 @@ inline auto cut_block_at(const Netlist &netlist, const Block &block,
   locked[n_cells] = true;     // outside left
   locked[n_cells + 1] = true; // outside right
 
-  auto res = fm(graph, side, locked);
+  auto res = partition(graph, side, locked, partitioner);
   return split_block(block, line, vertical, res.side);
 }
 
 inline auto cut_block(const Netlist &netlist, const Block &block,
                       const Vector<SlotRange> &cell_slots, const SlotGrid &grid,
-                      bool vertical) -> std::optional<std::pair<Block, Block>> {
+                      bool vertical,
+                      Partitioner partitioner = Partitioner::FM)
+    -> std::optional<std::pair<Block, Block>> {
   auto line = grid.bisect(block.slots, vertical);
   if (!line)
     return std::nullopt;
-  return cut_block_at(netlist, block, cell_slots, grid, *line, vertical);
+  return cut_block_at(netlist, block, cell_slots, grid, *line, vertical,
+                      partitioner);
 }
 
 inline auto recut_block(const Netlist &netlist, Block &first, Block &second,
                         const Vector<SlotRange> &cell_slots,
-                        const SlotGrid &grid, bool vertical) -> bool {
+                        const SlotGrid &grid, bool vertical,
+                        Partitioner partitioner = Partitioner::FM) -> bool {
   auto line = vertical ? second.slots.col0 : second.slots.row0;
   Block whole = first;
   if (vertical)
@@ -206,7 +210,7 @@ inline auto recut_block(const Netlist &netlist, Block &first, Block &second,
   Vector<bool> locked(graph.n_cells(), false);
   locked[n_cells] = true;
   locked[n_cells + 1] = true;
-  const auto res = fm(graph, side, locked);
+  const auto res = partition(graph, side, locked, partitioner);
   if (!res.changed)
     return false;
   std::tie(first, second) = split_block(whole, line, vertical, res.side);
