@@ -4,6 +4,7 @@
 #include "mincut/slot_grid.hpp"
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 #include <stdexcept>
 
 namespace mincut {
@@ -22,8 +23,16 @@ inline auto make_slot_grid(const gordian::Region &chip, std::size_t n_cells,
                   row_height);
 
     for (const auto &o : chip.obstacles) {
-      for (std::size_t row = 0; row < n_rows; row++) {
-        for (std::size_t col = 0; col < n_cols; col++) {
+      const double slot_w = width / n_cols;
+      // check only the slots covered by the macro
+      const std::size_t col0 = std::floor((o.x_min - chip.x_min) / slot_w);
+      const std::size_t col1 = std::min<std::size_t>(
+          n_cols, std::ceil((o.x_max - chip.x_min) / slot_w));
+      const std::size_t row0 = std::floor((o.y_min - chip.y_min) / row_height);
+      const std::size_t row1 = std::min<std::size_t>(
+          n_rows, std::ceil((o.y_max - chip.y_min) / row_height));
+      for (std::size_t row = row0; row < row1; row++) {
+        for (std::size_t col = col0; col < col1; col++) {
           double fraction =
               grid.covered(col, row, o.x_min, o.y_min, o.x_max, o.y_max);
           if (fraction > 0.5) {
