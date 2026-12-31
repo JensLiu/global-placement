@@ -13,8 +13,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  cpp:
-    name: C++ (${{ matrix.build_type }})
+  tests:
+    name: ${{ matrix.build_type }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
@@ -51,26 +51,20 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DGP_DEPENDENCY_CACHE="$LIBRARIES"
           cmake --build build/${{ matrix.build_type }}
-      - name: Test
+      - name: C++ tests
         run: ctest --test-dir build/${{ matrix.build_type }} --output-on-failure
 
-  python:
-    name: Python
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
+      # In this job because test_placement_trace runs a program from
+      # build/Release. Ubuntu's own Matplotlib is older than 3.9, which the trace
+      # viewer needs. test_gdb_dap_bridge is left out: its script is not in git.
       - uses: actions/setup-python@v7
+        if: matrix.build_type == 'Release'
         with:
           python-version: "3.12"
-      # Ubuntu's own Matplotlib is older than 3.9, which the trace viewer needs.
-      - name: Install tools
+      - name: Python tests
+        if: matrix.build_type == 'Release'
         run: |
-          sudo apt-get update && sudo apt-get install -y cmake make ninja-build
           python -m pip install "matplotlib>=3.9"
-      # test_gdb_dap_bridge.py is left out: scripts/gdb_dap_bridge.py is not in git.
-      - name: Test
-        run: |
           status=0
           for test in test_bench test_make_build_variants test_placement_trace; do
             python -m unittest discover -s tests -p "$test.py" || status=1
