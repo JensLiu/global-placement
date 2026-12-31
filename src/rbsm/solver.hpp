@@ -386,8 +386,8 @@ public:
     }
   }
 
-  void random_initialise() {
-    std::mt19937 rng(67);
+  void random_initialise(unsigned seed = 67) {
+    std::mt19937 rng(seed);
     for (const auto &module : registry__.movable_modules()) {
       const auto [xmin, ymin, xmax, ymax] = centre_bounds(module);
       const double x = std::uniform_real_distribution<double>(xmin, xmax)(rng);

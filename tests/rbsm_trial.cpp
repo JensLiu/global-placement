@@ -5,6 +5,7 @@
 #include "utl/Logger.h"
 
 #include <algorithm>
+#include <charconv>
 #include <cmath>
 #include <fstream>
 #include <iostream>
@@ -12,6 +13,7 @@
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 namespace {
 using database::ModuleRegistry;
@@ -58,13 +60,21 @@ void report(const ModuleRegistry &registry, double hpwl, double dbu) {
 } // namespace
 
 int main(int argc, char **argv) try {
-  if (argc != 7) {
-    std::cerr << "Usage: rbsm_trial design.odb rate alpha gamma_start gamma_end outer_steps\n";
+  if (argc != 7 && argc != 8) {
+    std::cerr << "Usage: rbsm_trial design.odb rate alpha gamma_start gamma_end outer_steps [seed]\n";
     return 1;
   }
   const double rate = std::stod(argv[2]), alpha = std::stod(argv[3]);
   const double start = std::stod(argv[4]), end = std::stod(argv[5]);
   const int steps = std::stoi(argv[6]);
+  unsigned seed = 67;
+  if (argc == 8) {
+    const std::string_view text = argv[7];
+    const auto *last = text.data() + text.size();
+    const auto [ptr, error] = std::from_chars(text.data(), last, seed);
+    if (error != std::errc{} || ptr != last)
+      throw std::invalid_argument("Expected an unsigned integer seed");
+  }
   if (!(rate > 0 && start > 0 && end > 0 && steps > 0) ||
       !std::isfinite(rate + start + end))
     throw std::invalid_argument("Expected finite positive rate, weights and step count");
@@ -82,7 +92,7 @@ int main(int argc, char **argv) try {
   ModuleRegistry registry;
   registry.collect(block, database::IoMode::FIXED);
   rbsm::Solver solver(registry, alpha);
-  solver.random_initialise();
+  solver.random_initialise(seed);
   gordian::tracer::Tracer trace;
   trace.sample_rbsm(registry, 0, "input");
   for (int k = 0; k < steps; ++k) {
@@ -101,7 +111,8 @@ int main(int argc, char **argv) try {
     trace.sample_rbsm(registry, k + 1, "outer");
   }
   std::cout.precision(10);
-  std::cout << rate << ',' << alpha << ',' << start << ',' << end << ',' << steps << ',';
+  std::cout << rate << ',' << alpha << ',' << start << ',' << end << ','
+            << steps << ',' << seed << ',';
   report(registry, solver.hpwl_subpass().val, block->getDbUnitsPerMicron());
   return 0;
 } catch (const std::exception &error) {

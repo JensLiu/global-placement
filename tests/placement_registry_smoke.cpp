@@ -83,8 +83,10 @@ int main() {
                 box.ymin >= core.ymin && box.ymax <= core.ymax,
             "initial footprint outside core");
   }
-  solver.random_initialise();
-  require(start == registry.at(ma)->get_xy(), "random start is not reproducible");
+  solver.random_initialise(68);
+  require(start != registry.at(ma)->get_xy(), "trial seed was ignored");
+  solver.random_initialise(67);
+  require(start == registry.at(ma)->get_xy(), "default start is not seed 67");
 
   // The field uses all three centres even when only A is active.
   registry.place_module(ma, 200, 205);
