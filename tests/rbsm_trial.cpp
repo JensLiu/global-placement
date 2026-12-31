@@ -1,6 +1,7 @@
 // Experimental full-batch control: compare positive fixed and increasing
 // overlap weights, keeping the initial layout and update budget identical.
 #include "database/writeback.h"
+#include "gordian/solver.hpp"
 #include "odb/db.h"
 #include "rbsm/solver.hpp"
 #include "utl/Logger.h"
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <charconv>
 #include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <iostream>
 #include <memory>
@@ -18,6 +20,26 @@
 
 namespace {
 using database::ModuleRegistry;
+
+// Both solvers use GP_TRACE_DIR. Reserve it for the trial, whose input frame
+// is the exact GORDIAN result. Keep solver diagnostics out of the CSV stream.
+void start_from_gordian(ModuleRegistry &registry) {
+  const char *directory = std::getenv("GP_TRACE_DIR");
+  const std::string saved = directory ? directory : "";
+  if (!saved.empty() && unsetenv("GP_TRACE_DIR") != 0)
+    throw std::runtime_error("Cannot suspend placement tracing");
+  auto *output = std::cout.rdbuf(std::cerr.rdbuf());
+  try {
+    gordian::Solver(registry).run();
+  } catch (...) {
+    std::cout.rdbuf(output);
+    if (!saved.empty()) setenv("GP_TRACE_DIR", saved.c_str(), 1);
+    throw;
+  }
+  std::cout.rdbuf(output);
+  if (!saved.empty() && setenv("GP_TRACE_DIR", saved.c_str(), 1) != 0)
+    throw std::runtime_error("Cannot restore placement tracing");
+}
 
 // The projection replaces the boundary penalty for this experiment only.
 void project(ModuleRegistry &registry) {
@@ -69,23 +91,26 @@ int main(int argc, char **argv) try {
   }
   if (argc != 7 && argc != 8) {
     std::cerr << "Usage: rbsm_trial design.odb rate alpha gamma_start gamma_end "
-                 "outer_steps [seed] [--write-db out.odb]\n";
+                 "outer_steps [seed|--gordian] [--write-db out.odb]\n";
     return 1;
   }
   const double rate = std::stod(argv[2]), alpha = std::stod(argv[3]);
   const double start = std::stod(argv[4]), end = std::stod(argv[5]);
   const int steps = std::stoi(argv[6]);
+  const bool from_gordian = argc == 8 && std::string_view(argv[7]) == "--gordian";
   unsigned seed = 67;
-  if (argc == 8) {
+  if (argc == 8 && !from_gordian) {
     const std::string_view text = argv[7];
     const auto *last = text.data() + text.size();
     const auto [ptr, error] = std::from_chars(text.data(), last, seed);
     if (error != std::errc{} || ptr != last)
       throw std::invalid_argument("Expected an unsigned integer seed");
   }
-  if (!(rate > 0 && start > 0 && end > 0 && steps > 0) ||
+  if (steps < 0 || (steps == 0 && !from_gordian))
+    throw std::invalid_argument("Zero steps is only for the GORDIAN control");
+  if (!(rate > 0 && start > 0 && end > 0) ||
       !std::isfinite(rate + start + end))
-    throw std::invalid_argument("Expected finite positive rate, weights and step count");
+    throw std::invalid_argument("Expected finite positive rate and weights");
 
   std::ifstream input(argv[1], std::ios::binary);
   input.exceptions(std::ios::failbit | std::ios::badbit);
@@ -100,7 +125,11 @@ int main(int argc, char **argv) try {
   ModuleRegistry registry;
   registry.collect(block, database::IoMode::FIXED);
   rbsm::Solver solver(registry, alpha);
-  solver.random_initialise(seed);
+  if (from_gordian) {
+    start_from_gordian(registry);
+  } else {
+    solver.random_initialise(seed);
+  }
   gordian::tracer::Tracer trace;
   trace.sample_rbsm(registry, 0, "input");
   for (int k = 0; k < steps; ++k) {
@@ -129,7 +158,8 @@ int main(int argc, char **argv) try {
   }
   std::cout.precision(10);
   std::cout << rate << ',' << alpha << ',' << start << ',' << end << ','
-            << steps << ',' << seed << ',';
+            << steps << ',' << (from_gordian ? "gordian" : std::to_string(seed))
+            << ',';
   report(registry, solver.hpwl_subpass().val, block->getDbUnitsPerMicron());
   return 0;
 } catch (const std::exception &error) {

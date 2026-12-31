@@ -18,12 +18,12 @@ cmake -S . -B build/Release -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DGP_DEPENDENCY_CACHE="$cache" -DGP_EIGEN_SOURCE_DIR="$cache/eigen+"
 cmake --build build/Release --target rbsm_trial -j4
 odb="$base/OpenROAD-flow-scripts/flow/results/nangate45/gcd/base/3_2_place_iop.odb"
-# Arguments: ODB, initial rate, mean-field alpha, first gamma, last gamma, outer count, optional seed.
+# ODB, initial rate, mean-field alpha, first gamma, last gamma, outer count, [seed|--gordian].
 GP_TRACE_DIR="build/traces/gcd-$(date +%Y%m%d-%H%M%S)" \
   build/Release/rbsm_trial "$odb" 10 0 200000 200000 1000
 ```
 
-CSV output: rate, alpha, first gamma, last gamma, outer count, seed, centre HPWL (µm),
+CSV output: rate, alpha, first gamma, last gamma, outer count, seed or `gordian`, centre HPWL (µm),
 overlapping pairs, summed intersection area (µm²), percentage of total physical
 area, outside-core movable count. Fixed/fixed pairs and virtual IO footprints
 are excluded. Append `--write-db PATH` to export a new ODB for legalisation;
@@ -37,6 +37,53 @@ rate of 0.1. Several controls differ; do not attribute the improvement to one
 parameter or assume these DBU-dependent weights transfer. No site alignment,
 row legality, routability or generalisation to other designs was tested in that
 initial sweep. See the separate legalised comparison below.
+
+## GORDIAN initialisation — 2026-12-31
+
+Pass `--gordian` instead of the optional seed. The driver runs the existing
+GORDIAN solver to completion on the very same `ModuleRegistry`, then refines
+those double-precision centres. There is no ODB write/read, randomisation or
+projection between stages. GORDIAN diagnostics go to stderr and `GP_TRACE_DIR`
+is reserved for the trial: frame 0 is the unmodified hand-off, including any
+out-of-core cells. Projection first runs after a complete split step. Use zero
+outer iterations to export the GORDIAN-only control. The normal `odb_hello`
+entry point and both solvers are unchanged.
+
+```sh
+export OMP_NUM_THREADS=4
+build/Release/rbsm_trial "$odb" 4 0 50000 150000 0 --gordian
+GP_TRACE_DIR="build/traces/gcd-warm-$(date +%Y%m%d-%H%M%S)" \
+  build/Release/rbsm_trial "$odb" 4 0 50000 150000 25 --gordian
+```
+
+To compare legalised results, substitute `--gordian` for the seed in the
+benchmark below. Use distinct output directories for the control and each
+refinement. Keep the rate, weight schedule and number of outer iterations
+identical when comparing the start alone.
+
+### Warm-start results
+
+Legalised all-non-supply pin HPWL (µm) on the same `3_2_place_iop.odb` inputs,
+with four OpenMP threads, fixed IOs and the benchmark below. Matched trials
+used `40 0 50000 150000 1000` with either a seed or `--gordian`.
+
+| Design | Random median | GORDIAN only | GORDIAN + projected refinement | Plain GPL |
+|---|---:|---:|---:|---:|
+| GCD | 4819.25 | 4398.04 | 4357.80 | 2994.31 |
+| PicoRV32 | 901526.70 | 485505.32 | 302839.66 | 231960.52 |
+
+GORDIAN is deterministic here; random medians use the seeds listed in the
+legalised comparison. All four GORDIAN-based entries passed `check_placement`.
+The refinement budget is matched, not total compute: the hybrid also runs
+GORDIAN. On PicoRV32 the full hybrid took about 332 seconds including ODB I/O
+and reporting, versus 7 seconds for the GORDIAN-only control in this run.
+The remaining 155 pre-legalisation intersections summed to 0.047% of total
+physical area; the legaliser moved cells by 0.35 µm on average.
+
+Sensitivity check: setting the initial rate to core width in DBU divided by
+10000 (6.726 and 46.208 respectively) gave 3728.22 and 349689.93 µm after
+250 outer iterations. On GCD the 1000-iteration result at 6.726 was 3618.31 µm.
+These are tuning experiments, not evidence of a universal learning rate.
 
 ## Multi-seed comparison — 2026-12-31
 
