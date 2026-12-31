@@ -17,7 +17,9 @@ JOBS ?= $(shell nproc)
 GP_OPENROAD_ROOT ?= $(abspath ../../OpenROAD)
 # Prefer restored standalone sources if present. Otherwise use OpenROAD's
 # Bazel cache: a fetch alone populates output_base, not execroot/_main.
-GP_LOCAL_DEPENDENCY_CACHE := $(abspath build/editor-deps)
+# A linked worktree can reuse inputs and dependencies without sharing outputs.
+PRIMARY_CHECKOUT := $(shell git worktree list --porcelain 2>/dev/null | head -1 | cut -d' ' -f2-)
+GP_LOCAL_DEPENDENCY_CACHE := $(if $(wildcard build/editor-deps/eigen+/Eigen/Core),$(abspath build/editor-deps),$(PRIMARY_CHECKOUT)/build/editor-deps)
 GP_DEPENDENCY_CACHE ?= $(or $(if $(wildcard $(GP_LOCAL_DEPENDENCY_CACHE)/eigen+/Eigen/Core),$(GP_LOCAL_DEPENDENCY_CACHE)),\
 	$(wildcard $(GP_OPENROAD_ROOT)/bazel-OpenROAD/external),$(strip \
 	$(shell cd $(GP_OPENROAD_ROOT) 2>/dev/null && command -v bazelisk >/dev/null && \
@@ -26,8 +28,8 @@ GP_DEPENDENCY_CACHE ?= $(or $(if $(wildcard $(GP_LOCAL_DEPENDENCY_CACHE)/eigen+/
 # Name it as an extra goal, e.g. `make run gcd`, `make bench picorv32`; a unique
 # prefix also works (`make bench picorv`). DESIGN=... still works.
 PLATFORM ?= nangate45
-ORFS_FLOW ?= OpenROAD-flow-scripts/flow
-COMMAND_GOALS := all configure build clangd run run-debug clean help bench bench-reference bench-run designs full
+ORFS_FLOW ?= $(if $(wildcard OpenROAD-flow-scripts/flow/results),OpenROAD-flow-scripts/flow,$(PRIMARY_CHECKOUT)/OpenROAD-flow-scripts/flow)
+COMMAND_GOALS := all configure build clangd run run-debug clean help bench bench-hybrid bench-reference bench-run designs full
 DESIGNS := $(sort $(notdir $(wildcard $(ORFS_FLOW)/results/$(PLATFORM)/*)))
 DESIGN_GOALS := $(filter-out $(COMMAND_GOALS),$(MAKECMDGOALS))
 resolve_design = $(or $(filter $(1),$(DESIGNS)),$(filter $(1)%,$(DESIGNS)))
@@ -59,9 +61,14 @@ IO_MODE ?= fixed
 TRACE_DIR ?= build/traces/$(DESIGN)-$(shell date +%Y%m%d-%H%M%S-%N)
 # bench-run: an existing `make run` folder; defaults to the newest for DESIGN.
 RUN ?= $(patsubst %/iterations.jsonl,%,$(lastword $(sort $(wildcard build/traces/$(DESIGN)-2*/iterations.jsonl))))
-BENCH_REF = "$(PYTHON)" scripts/bench.py reference --design "$(DESIGN)" --platform "$(PLATFORM)" --orfs "$(ORFS_FLOW)"
+BENCH_OPTIONS = --design "$(DESIGN)" --platform "$(PLATFORM)" --orfs "$(ORFS_FLOW)"
+BENCH_REF = "$(PYTHON)" scripts/bench.py reference $(BENCH_OPTIONS)
+HYBRID_RATE ?= 40
+HYBRID_STEPS ?= 1000
+HYBRID_GAMMA_START ?= 50000
+HYBRID_GAMMA_END ?= 150000
 
-.PHONY: all configure build clangd run run-debug clean help bench bench-reference bench-run designs full
+.PHONY: $(COMMAND_GOALS)
 
 designs:
 	@printf '%s\n' $(DESIGNS)
@@ -109,6 +116,37 @@ full: build
 	"$(PYTHON)" scripts/bench.py report "$$trace_dir" --design "$(DESIGN)" --platform "$(PLATFORM)" --orfs "$(ORFS_FLOW)" || exit $$?; \
 	"$(PYTHON)" scripts/bench.py visualise "$$trace_dir" --design "$(DESIGN)" --platform "$(PLATFORM)" --orfs "$(ORFS_FLOW)" > /dev/null || exit $$?; \
 	printf '\nRun folder: %s\n  images/          per-frame placement images\n  metrics.png      per-iteration dashboard\n  bench/compare_layout.png, bench/compare_metrics.png  comparison with OpenROAD\n' "$$trace_dir"
+
+# Use the experimental driver, not odb_hello. Only keep final ODBs rather
+# than thousands of placement snapshots during this quality benchmark.
+bench-hybrid: configure
+	+$(CMAKE) --build "$(BUILD_DIR)" --target rbsm_trial --parallel "$(JOBS)"
+	@set -eu; \
+	run="$(TRACE_DIR)"; \
+	test -n "$$run" || { echo "bench-hybrid needs a TRACE_DIR"; exit 1; }; \
+	test "$(IO_MODE)" = fixed || { echo "bench-hybrid requires fixed IOs"; exit 1; }; \
+	test "$(HYBRID_STEPS)" -gt 0 || { echo "HYBRID_STEPS must be positive"; exit 1; }; \
+	test "$(abspath $(ODB))" = "$(abspath $(ORFS_FLOW)/results/$(PLATFORM)/$(DESIGN)/base/3_2_place_iop.odb)" || \
+		{ echo "bench-hybrid requires the same 3_2 input as the GPL references"; exit 1; }; \
+	mkdir -p "$$(dirname "$$run")"; mkdir "$$run"; \
+	printf 'Hybrid benchmark: %s\n' "$$run"; \
+	export GP_TRACE_DIR="" OMP_NUM_THREADS="$(or $(OMP_NUM_THREADS),4)"; \
+	$(BENCH_REF); \
+	for name in GORDIAN Hybrid; do \
+		dir="$$run/$$name"; mkdir "$$dir"; \
+		steps=0; if test "$$name" = Hybrid; then steps="$(HYBRID_STEPS)"; fi; \
+		printf '%s: rate %s, gamma %s -> %s, %s outer steps\n' \
+			"$$name" "$(HYBRID_RATE)" "$(HYBRID_GAMMA_START)" "$(HYBRID_GAMMA_END)" "$$steps"; \
+		"$(BUILD_DIR)/rbsm_trial" "$(ODB)" "$(HYBRID_RATE)" 0 \
+			"$(HYBRID_GAMMA_START)" "$(HYBRID_GAMMA_END)" "$$steps" --gordian \
+			--write-db "$$dir/global_placement.odb" > "$$dir/trial.csv"; \
+		"$(PYTHON)" scripts/bench.py evaluate "$$dir" $(BENCH_OPTIONS); \
+		test -s "$$dir/bench/heatmaps/legal_rudy.csv" || \
+			{ echo "Missing RUDY data; see $$dir/bench/render_legal.log"; exit 1; }; \
+	done; \
+	"$(PYTHON)" scripts/bench.py report "$$run/GORDIAN" "$$run/Hybrid" $(BENCH_OPTIONS) > "$$run/scorecard.txt"; \
+	$(CMAKE) -E cat "$$run/scorecard.txt"; \
+	"$(PYTHON)" scripts/bench.py visualise "$$run/GORDIAN" "$$run/Hybrid" $(BENCH_OPTIONS) --output "$$run"
 
 bench: build
 	@trace_dir="$(TRACE_DIR)"; \
@@ -167,6 +205,8 @@ help:
 		'make run-debug ODB=path  Debug another compatible ODB file' \
 		'make run gcd         Run another design (any of: make designs); prefixes work' \
 		'make bench gcd       Place, legalise with OpenROAD, scorecard vs references' \
+		'make bench-hybrid picorv32  Compare GORDIAN and GORDIAN + refinement with GPL, including RUDY' \
+		'  HYBRID_RATE=40 HYBRID_STEPS=1000 HYBRID_GAMMA_START=50000 HYBRID_GAMMA_END=150000' \
 		'make full gcd        run + bench in one folder (one placer run)' \
 		'make bench-run gcd   Bench the newest make run folder for gcd (= make full, no re-run)' \
 		'make bench-run gcd RUN=build/traces/gcd-...  Bench a chosen make run folder' \

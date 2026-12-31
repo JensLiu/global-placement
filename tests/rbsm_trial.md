@@ -38,6 +38,32 @@ parameter or assume these DBU-dependent weights transfer. No site alignment,
 row legality, routability or generalisation to other designs was tested in that
 initial sweep. See the separate legalised comparison below.
 
+## One-command hybrid benchmark — 2026-12-31
+
+From the `rbsm-experiments` checkout, run `make bench-hybrid picorv32`.
+From the original checkout use the linked worktree instead:
+
+```sh
+make -C .worktrees/rbsm-experiments bench-hybrid picorv32
+# Shorter check, not the 1000-step result:
+make -C .worktrees/rbsm-experiments bench-hybrid picorv32 HYBRID_STEPS=25
+```
+
+The target builds `rbsm_trial`, uses the same ORFS `3_2` checkpoint with
+fixed IOs for all placements, and compares plain GPL, routability-driven GPL,
+GORDIAN alone and GORDIAN plus projected refinement. It defaults to four
+OpenMP threads, `HYBRID_RATE=40`, `HYBRID_GAMMA_START=50000`,
+`HYBRID_GAMMA_END=150000`, `HYBRID_STEPS=1000` and no mean field. To use the
+lower GCD rate, run `make bench-hybrid gcd HYBRID_RATE=6.726` here.
+
+The linked worktree can reuse ORFS results and `build/editor-deps` from the
+primary checkout. Outputs stay local. The printed run directory contains
+`scorecard.txt`, `compare_layout.png` and `compare_metrics.png`/`.pdf`.
+See `{GORDIAN,Hybrid}/bench/heatmaps/legal_rudy.csv` for the raw bin values.
+Supply a fresh `TRACE_DIR` to name the run. This command stores the final
+placements, not per-iteration traces, so the two trial GP times appear as `-`.
+Use the direct command below to trace refinement. `make bench` is unchanged.
+
 ## GORDIAN initialisation — 2026-12-31
 
 Pass `--gordian` instead of the optional seed. The driver runs the existing

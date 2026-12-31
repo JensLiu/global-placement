@@ -20,7 +20,8 @@ class MakeBuildVariantsTest(unittest.TestCase):
         for key in (
             "DEBUG", "BUILD_TYPE", "BUILD_DIR", "MAKEFLAGS", "MFLAGS",
             "MAKEOVERRIDES", "CMAKE", "GDB", "PYTHON", "TRACE_DIR", "GP_TRACE_DIR",
-            "RENDER_JOBS", "IMAGE_FORMATS", "DESIGN",
+            "RENDER_JOBS", "IMAGE_FORMATS", "DESIGN", "HYBRID_STEPS",
+            "HYBRID_RATE", "HYBRID_GAMMA_START", "HYBRID_GAMMA_END",
         ):
             env.pop(key, None)
         return subprocess.check_output(
@@ -128,6 +129,28 @@ class MakeBuildVariantsTest(unittest.TestCase):
                                           "--jobs", "3", "--bbox", "--format", "png", "pdf"])
                     success = placement_status == 0 and (not trace_enabled or export_status == 0)
                     self.assertEqual(result.returncode == 0, success, result.stderr)
+
+    def test_hybrid_runs_control_and_refinement_not_odb_hello(self):
+        with tempfile.TemporaryDirectory() as flow:
+            (Path(flow) / "results/nangate45/picorv32").mkdir(parents=True)
+            output = self.dry_run("bench-hybrid", "picorv", f"ORFS_FLOW={flow}")
+        self.assertIn('--target rbsm_trial', output)
+        self.assertNotIn('odb_hello', output)
+        self.assertIn('for name in GORDIAN Hybrid', output)
+        self.assertIn('steps=0;', output)
+        self.assertIn('steps="1000"', output)
+        self.assertIn('"50000" "150000" "$steps" --gordian', output)
+        self.assertIn('--design "picorv32"', output)
+        for action in ('report', 'visualise'):
+            self.assertIn(f'bench.py {action} "$run/GORDIAN" "$run/Hybrid"', output)
+
+    def test_hybrid_accepts_short_runs_and_paths_with_spaces(self):
+        output = self.dry_run("bench-hybrid", "HYBRID_STEPS=25", "HYBRID_RATE=4",
+                              "TRACE_DIR=custom runs/test", "BUILD_DIR=custom build")
+        self.assertIn('run="custom runs/test"', output)
+        self.assertIn('steps="25"', output)
+        self.assertIn('"custom build/rbsm_trial"', output)
+        self.assertIn('"4" 0', output)
 
     def test_render_jobs_are_forwarded(self):
         for target in ("run", "full"):
