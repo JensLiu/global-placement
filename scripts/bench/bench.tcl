@@ -59,7 +59,8 @@ proc bench_hpwl { block dbu {csv ""} } {
                       + ([tcl::mathfunc::max {*}$ys] - [tcl::mathfunc::min {*}$ys])}]
     set total [expr {$total + $length}]
     if { $csv ne "" } {
-      puts $fh "[string map {, ;} [$net getName]],[llength $xs],[expr {$length / $dbu}]"
+      # Both operands can be integer DBU; retain submicron net lengths.
+      puts $fh "[string map {, ;} [$net getName]],[llength $xs],[expr {double($length) / $dbu}]"
     }
   }
   if { $csv ne "" } { close $fh }

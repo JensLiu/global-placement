@@ -26,7 +26,8 @@ GP_TRACE_DIR="build/traces/gcd-$(date +%Y%m%d-%H%M%S)" \
 CSV output: rate, alpha, first gamma, last gamma, outer count, seed, centre HPWL (µm),
 overlapping pairs, summed intersection area (µm²), percentage of total physical
 area, outside-core movable count. Fixed/fixed pairs and virtual IO footprints
-are excluded. The driver does not write an ODB.
+are excluded. Append `--write-db PATH` to export a new ODB for legalisation;
+the reported centre metrics are still computed before DBU rounding.
 
 On this GCD seed, 10 / 0 / 200000 / 200000 gave 7812.60 µm with zero positive
 intersections and no outside footprints. At the same rate, constant 100000
@@ -34,7 +35,8 @@ gave 10435.66 µm and four pairs; 50000 → 500000 gave 11337.98 µm and zero pa
 The original `rbsm` commit 5b503ad gave 13286.36 µm and 589 pairs at its own
 rate of 0.1. Several controls differ; do not attribute the improvement to one
 parameter or assume these DBU-dependent weights transfer. No site alignment,
-row legality, routability or generalisation to other designs has been verified.
+row legality, routability or generalisation to other designs was tested in that
+initial sweep. See the separate legalised comparison below.
 
 ## Multi-seed comparison — 2026-12-31
 
@@ -62,3 +64,55 @@ for seed in $(seq 67 76); do
   build/Release/rbsm_trial "$odb" 40 0 50000 150000 1000 "$seed"
 done
 ```
+
+## Legalised comparison — 2026-12-31
+
+Use the same `3_2_place_iop.odb` for GPL and the trial. Compare `legal_hpwl_um`
+in `bench.json`, not the trial's centre-based CSV. The benchmark measures all
+non-supply nets using pin locations and runs `detailed_placement` followed by
+`check_placement`. DPO and mirroring are a separate, secondary comparison.
+The commands below use the `base` variable defined above. Leave `GP_TRACE_DIR`
+unset for these runs to avoid writing 1001 full snapshots per design.
+
+```sh
+flow="$base/OpenROAD-flow-scripts/flow"
+design=picorv32  # or gcd
+seed=67
+run="build/quality/$design-$seed-$(date +%Y%m%d-%H%M%S)"
+mkdir -p "$run"
+odb="$flow/results/nangate45/$design/base/3_2_place_iop.odb"
+build/Release/rbsm_trial "$odb" 40 0 50000 150000 1000 "$seed" \
+  --write-db "$run/global_placement.odb"
+python3 scripts/bench.py reference --design "$design" --orfs "$flow"
+python3 scripts/bench.py evaluate "$run" --design "$design" --orfs "$flow"
+python3 scripts/bench.py report "$run" --design "$design" --orfs "$flow"
+```
+
+The trial uses random starting coordinates, whereas plain GPL uses
+`-force_center_initial_place` and the ORFS target density. The additional
+input-only control legalises the coordinates already in the 3_2 checkpoint;
+these include prior OpenROAD placement work, not a random start.
+
+Nangate45, trial medians over GCD seeds 67–76 and PicoRV32 seeds 67, 72,
+76. All 13 passed `check_placement` **after** legalisation. Plain GPL used
+0.77 and 0.64 target density respectively. No netlist changes.
+
+| Design | Trial legal HPWL (µm) | GPL legal (µm) | Input legal (µm) | Trial / GPL | Trial / GPL after DPO |
+|---|---:|---:|---:|---:|---:|
+| GCD | 4819.25 | 2994.31 | 3106.80 | 1.61 | 1.41 |
+| PicoRV32 | 901526.70 | 231960.52 | 236935.13 | 3.89 | 3.78 |
+
+GCD's median legalisation displacement (median of each run's mean) was 0.19 µm
+versus GPL's 0.71 µm, but wirelength was worse even for the best seed.
+PicoRV32 had 7.13–7.23% summed pair area and mean displacements of 3.60–3.79 µm
+versus GPL's 0.66 µm. Pre-legalisation, the central half-width × half-height
+rectangle contained 45.3–45.6% of the movable footprint area (sum of clipped
+cell areas divided by total movable area), versus GPL's 24.9%. For each seed,
+summing legalised net lengths for 2–5-pin nets and subtracting GPL's sum
+accounts for about 69–70% of the PicoRV32 wirelength gap. Per-net CSV lengths
+now use floating-point division; re-export old CSVs before using this breakdown.
+The aggregate HPWL calculation already used floating-point division.
+
+The rate/weight schedule did not transfer well. Optimise for legal HPWL and
+monitor spatial density, not just intersection area. These runs say nothing
+about timing closure or routing success.

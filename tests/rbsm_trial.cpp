@@ -1,5 +1,6 @@
 // Experimental full-batch control: compare positive fixed and increasing
 // overlap weights, keeping the initial layout and update budget identical.
+#include "database/writeback.h"
 #include "odb/db.h"
 #include "rbsm/solver.hpp"
 #include "utl/Logger.h"
@@ -60,8 +61,15 @@ void report(const ModuleRegistry &registry, double hpwl, double dbu) {
 } // namespace
 
 int main(int argc, char **argv) try {
+  std::string output_db;
+  if (argc >= 3 && std::string_view(argv[argc - 2]) == "--write-db") {
+    output_db = argv[argc - 1];
+    argc -= 2;
+    if (output_db.empty()) throw std::invalid_argument("Missing output path");
+  }
   if (argc != 7 && argc != 8) {
-    std::cerr << "Usage: rbsm_trial design.odb rate alpha gamma_start gamma_end outer_steps [seed]\n";
+    std::cerr << "Usage: rbsm_trial design.odb rate alpha gamma_start gamma_end "
+                 "outer_steps [seed] [--write-db out.odb]\n";
     return 1;
   }
   const double rate = std::stod(argv[2]), alpha = std::stod(argv[3]);
@@ -109,6 +117,15 @@ int main(int argc, char **argv) try {
       project(registry);
     }
     trace.sample_rbsm(registry, k + 1, "outer");
+  }
+  if (!output_db.empty()) {
+    for (auto *inst : block->getInsts()) {
+      const auto *module = registry.from_inst(inst);
+      if (!registry.is_movable(module->get_id())) continue;
+      const auto [x, y] = module->get_xy();
+      database::place_inst_centre(inst, x, y);
+    }
+    database::write_new_db(*db, output_db);
   }
   std::cout.precision(10);
   std::cout << rate << ',' << alpha << ',' << start << ',' << end << ','
