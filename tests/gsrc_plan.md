@@ -45,3 +45,14 @@ separate copies of the solver. Never tune settings on the validation designs.
    failures and limitations. Check deterministic replay, label sensitivity and
    inactive endpoints. Separate paper rules from modifications. Leave the
    LaTeX report and both C++ solvers untouched.
+
+## Shortlist frozen after development, before validation
+
+The deterministic winner was `continuation` (10/10, 0.947164 geometric
+ratio), slightly ahead of `fixed10000` (10/10, 0.956076). `noise` won
+phase two (10/10, 0.944312) by a small margin. Validate those three on
+n50/n100/n200/n300 without any tuning or early stopping. All start with
+lr=0.1 and boundary weight 1000. Continuation multiplies an active pair's
+previous weight by 1.25, capped at 10000, retaining weights across gaps.
+The noise variant adds Algorithm 2 to both full-batch updates, with no
+mean term or sampling. All are controls, not replicas of Algorithm 3.

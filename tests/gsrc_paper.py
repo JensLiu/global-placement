@@ -89,7 +89,17 @@ class Design:
         self.radius = (self.size[self.i] + self.size[self.j]) / 2
         self.area = self.size.prod(1).sum()
         hpwl, ov, _ = self.measure(self.original[None])
-        assert hpwl.item() == {'n10': 64299, 'n30': 179811}[name] and ov.item() == 0
+        # Table 2 prints whole units. Preserve the archive's half-unit centres.
+        self.input_hpwl = hpwl.item()
+        expected = {'n10': 64299, 'n30': 179811, 'n50': 234281.5,
+                    'n100': 395719, 'n200': 738707, 'n300': 937608.5}
+        assert self.input_hpwl == expected[name] and ov.item() == 0
+        for ext, counts in [('blocks', {'NumHardRectilinearBlocks': self.n,
+                                        'NumTerminals': len(self.terminals)}),
+                            ('nets', {'NumNets': self.count, 'NumPins': self.pins})]:
+            content = (directory / f'{name}.{ext}').read_text()
+            for key, value in counts.items():
+                assert int(re.search(rf'{key}\s*:\s*(\d+)', content)[1]) == value
         print(name, 'blocks, terminals, nets, pins, area:', self.n, len(self.terminals),
               self.count, self.pins, self.area.item(), 'baseline HPWL:', hpwl.item())
         self.panel = None
