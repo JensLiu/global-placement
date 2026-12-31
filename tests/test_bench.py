@@ -42,6 +42,20 @@ class BenchTests(unittest.TestCase):
         bench.REFERENCE_ROOT = self.saved_root
         self.temp.cleanup()
 
+    def test_density_weights_partial_and_missing_bins(self):
+        a, b = self.orfs / "a", self.orfs / "b"
+        for directory, rows in [(a, "0,0,2,1,90\n2,0,3,1,60\n"),
+                                (b, "2,0,3,1,90\n")]:
+            path = directory / "heatmaps/global_placement_density.csv"
+            path.parent.mkdir(parents=True)
+            path.write_text("x0,y0,x1,y1,value (%)\n" + rows)
+        full, sparse, missing = bench.density_stats([a, b, self.orfs])
+        self.assertAlmostEqual(full[0], 200 ** 0.5)
+        self.assertAlmostEqual(full[1], 200 / 3)
+        self.assertAlmostEqual(sparse[0], 1800 ** 0.5)
+        self.assertAlmostEqual(sparse[1], 100 / 3)
+        self.assertIsNone(missing)
+
     def test_density_from_orfs_log_or_auto(self):
         self.assertEqual(self.design.density()[0], "auto")
         self.log.write_text("[INFO GPL-0023] Placement target density:       0.3000\n"

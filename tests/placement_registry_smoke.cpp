@@ -1,4 +1,5 @@
 #include "database/module_registry.h"
+#include "rbsm/density_field.hpp"
 #include "rbsm/solver.hpp"
 #include "rbsm/spatial_index.hpp"
 
@@ -87,6 +88,27 @@ int main() {
   require(start != registry.at(ma)->get_xy(), "trial seed was ignored");
   solver.random_initialise(67);
   require(start == registry.at(ma)->get_xy(), "default start is not seed 67");
+
+  // Three equal-area cells, a shifted core and two bins. The cell straddling
+  // the dividing line must split its contribution evenly between them.
+  registry.place_module(ma, 300, 205);
+  registry.place_module(mb, 600, 205);
+  registry.place_module(mc, 900, 205);
+  rbsm::DensityField spread(registry, 500);
+  spread.update(registry);
+  require(std::abs(spread.gradient(600, 205).first) < 1e-12,
+          "uniform density generated a force");
+  registry.place_module(mc, 350, 205);
+  spread.update(registry);
+  const auto [gx, gy] = spread.gradient(300, 205);
+  require(gx < 0 && gy == 0 && spread.gradient(100, 205).first == 0 &&
+              spread.gradient(1100, 205).first == 0,
+          "density descent must push right with zero flux at walls");
+  registry.place_module(mc, 900, 205);
+  registry.place_module(ma, 850, 205);
+  spread.update(registry);
+  require(std::abs(spread.gradient(900, 205).first + gx) < 1e-12,
+          "mirroring the excess must reverse the density force");
 
   // The field uses all three centres even when only A is active.
   registry.place_module(ma, 200, 205);
@@ -295,4 +317,14 @@ int main() {
   const auto limits = sampled.boundary_subpass(sampled.boundary_gamma(wire), &selected);
   require(limits.val == 0 && limits.dx[ia] == 0,
           "inactive module contributed a boundary penalty");
+
+  // The other 500 unplaced cells are outside this core. Equal movable areas
+  // should still move away from the fixed obstacle occupying the left bin.
+  registry.place_module(ia, 300, 205);
+  registry.place_module(ib, 600, 205);
+  registry.place_module(ic, 900, 205);
+  rbsm::DensityField blocked(registry, 500);
+  blocked.update(registry);
+  require(blocked.gradient(300, 205).first < 0,
+          "fixed footprint did not reduce available bin area");
 }

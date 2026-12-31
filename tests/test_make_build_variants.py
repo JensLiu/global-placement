@@ -145,10 +145,12 @@ class MakeBuildVariantsTest(unittest.TestCase):
             self.assertIn(f'bench.py {action} "$run/GORDIAN" "$run/Hybrid"', output)
 
     def test_hybrid_accepts_short_runs_and_paths_with_spaces(self):
-        output = self.dry_run("bench-hybrid", "HYBRID_STEPS=25", "HYBRID_RATE=4",
+        output = self.dry_run("bench-hybrid", "HYBRID_STEPS=25", "HYBRID_RATE=4", "HYBRID_DENSITY=10",
                               "TRACE_DIR=custom runs/test", "BUILD_DIR=custom build")
         self.assertIn('run="custom runs/test"', output)
         self.assertIn('steps="25"', output)
+        self.assertIn('density="10"', output)
+        self.assertIn('--density "$density"', output)
         self.assertIn('"custom build/rbsm_trial"', output)
         self.assertIn('"4" 0', output)
 

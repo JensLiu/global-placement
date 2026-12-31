@@ -224,6 +224,46 @@ def percentile(values, q):
     return ordered[min(len(ordered) - 1, int(q * (len(ordered) - 1) + 0.5))]
 
 
+def density_stats(directories):
+    """Area-weighted global-placement density on the common heatmap grid.
+
+    OpenROAD omits empty bins. Use the shared grid extent (including the GPL
+    references), counting missing interior area as zero. Edge bins can be tiny.
+    """
+    import csv
+    import math
+    maps = []
+    for directory in directories:
+        path = directory / "heatmaps" / "global_placement_density.csv"
+        if not path.exists():
+            maps.append(None)
+            continue
+        with path.open() as stream:
+            maps.append([tuple(float(row[k]) for k in ("x0", "y0", "x1", "y1", "value (%)"))
+                         for row in csv.DictReader(stream)])
+    bins = [b for grid in maps if grid for b in grid]
+    if not bins:
+        return [None] * len(maps)
+    width = max(b[2] for b in bins) - min(b[0] for b in bins)
+    height = max(b[3] for b in bins) - min(b[1] for b in bins)
+    if width <= 0 or height <= 0:
+        raise BenchError("Invalid placement density grid")
+    stats = []
+    for grid in maps:
+        if not grid:
+            stats.append(None)
+            continue
+        mean = second = hot = 0.0
+        for x0, y0, x1, y1, value in grid:
+            fraction = (x1 - x0) * (y1 - y0) / (width * height)
+            mean += fraction * value
+            second += fraction * value * value
+            if value > 80:
+                hot += fraction
+        stats.append((math.sqrt(max(0, second - mean * mean)), 100 * hot))
+    return stats
+
+
 def congestion(directory: Path):
     """RUDY (OpenROAD's estimated routing congestion, %) of the legal placement."""
     values = read_csv_column(directory / "heatmaps" / "legal_rudy.csv", "value (%)")
@@ -267,10 +307,11 @@ def report(traces, design: Design):
         return "-" if value is None or not ref else f"{value / ref:.3f}"
 
     header = ["placement", "GP HPWL", "legal HPWL", "x GPL", "x GPL-R", "legalise dHPWL",
-              "mean disp", "max disp", "legal", "RUDY p99", "RUDY>100%",
+              "mean disp", "max disp", "legal", "GP σ", "GP>80%", "RUDY p99", "RUDY>100%",
               "+DPO HPWL", "x GPL (DPO)", "GP s"]
     table = []
-    for item in items:
+    densities = density_stats([item["dir"] for item in items])
+    for item, density in zip(items, densities):
         r, seconds = item["result"], item["seconds"]
         gp, legal, dpo = r.get("gp_hpwl_um"), r.get("legal_hpwl_um"), r.get("dpo_hpwl_um")
         disp = r.get("displacement_um") or {}
@@ -282,6 +323,8 @@ def report(traces, design: Design):
                       f"{100 * (legal / gp - 1):+.1f}%" if gp and legal else "-",
                       f"{disp['mean']:.2f}" if disp else "-", f"{disp['max']:.2f}" if disp else "-",
                       "yes" if r.get("legal") else "NO",
+                      f"{density[0]:.1f}" if density else "-",
+                      f"{density[1]:.1f}%" if density else "-",
                       f"{rudy['p99']:.0f}%" if rudy else "-",
                       f"{100 * rudy['over100']:.1f}%" if rudy else "-",
                       f"{dpo:,.0f}" if dpo else "-",
@@ -289,7 +332,8 @@ def report(traces, design: Design):
                       f"{seconds:.2f}" if seconds is not None else "-"])
     widths = [max(len(row[i]) for row in [header] + table) for i in range(len(header))]
     print(f"\n{design.platform}/{design.name}: HPWL and displacement in µm; x = legal HPWL ratio "
-          f"to the reference (lower is better); RUDY = estimated routing congestion of the "
+          f"to the reference (lower is better); GP σ = density standard deviation in percentage points; "
+          f"GP>80% = share of grid area above 80% density; RUDY = estimated routing congestion of the "
           f"legal placement (p99 of bins; share of bins above 100 %)")
     for row in [header] + table:
         print("  ".join(cell.rjust(width) if i else cell.ljust(width)
@@ -331,7 +375,7 @@ def visualise(traces, design: Design, output_dir: Path):
         axes[r][0].text(-0.04, 0.5, title, transform=axes[r][0].transAxes, rotation=90,
                         ha="right", va="center", fontsize=10)
     fig.suptitle(f"{design.platform}/{design.name}: side-by-side OpenROAD views", fontsize=13)
-    fig.tight_layout()
+    fig.tight_layout(rect=(0, 0, 1, 0.965))
     layout = output_dir / "compare_layout.png"
     fig.savefig(layout, dpi=220)  # OpenROAD renders are raster; keep their detail
     plt.close(fig)

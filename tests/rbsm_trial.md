@@ -25,7 +25,7 @@ GP_TRACE_DIR="build/traces/gcd-$(date +%Y%m%d-%H%M%S)" \
 
 CSV output: rate, alpha, first gamma, last gamma, outer count, seed or `gordian`, centre HPWL (µm),
 overlapping pairs, summed intersection area (µm²), percentage of total physical
-area, outside-core movable count. Fixed/fixed pairs and virtual IO footprints
+area, outside-core movable count, density strength. Fixed/fixed pairs and virtual IO footprints
 are excluded. Append `--write-db PATH` to export a new ODB for legalisation;
 the reported centre metrics are still computed before DBU rounding.
 
@@ -63,6 +63,68 @@ See `{GORDIAN,Hybrid}/bench/heatmaps/legal_rudy.csv` for the raw bin values.
 Supply a fresh `TRACE_DIR` to name the run. This command stores the final
 placements, not per-iteration traces, so the two trial GP times appear as `-`.
 Use the direct command below to trace refinement. `make bench` is unchanged.
+
+## Optional density spreading — 2026-12-31
+
+```sh
+make bench-hybrid picorv32 HYBRID_DENSITY=10
+make bench-hybrid gcd HYBRID_RATE=6.726 HYBRID_DENSITY=10
+```
+
+Or pass `--density 10` after the seed or `--gordian` and before `--write-db`.
+Zero (default) preserves the original hybrid. The strength is a multiplier,
+not a target percentage. The GORDIAN control always has zero refinement steps.
+
+The original control penalises intersecting pairs, but a bin can be nearly
+full without any intersections. Unlike GORDIAN, the projected trial no longer
+constrains regional centres of gravity. HPWL can therefore draw whole clusters
+into tight neighbourhoods. A rising **local** density does not mean the total
+cell area has changed. Nor is density the same as estimated routing demand:
+shorter wires can reduce RUDY even when cells become more concentrated.
+
+The new [field](../src/rbsm/density_field.hpp) uses equal rectangular bins
+approximately 7 µm wide and high (1–128 per axis). Each movable contributes
+its clipped footprint fraction. Fixed footprints subtract from capacity;
+virtual IOs do not occupy area. Subtract the mean utilisation times each
+bin's free capacity, then solve a discrete Poisson equation with no flux at
+the walls and zero constant mode using separable cosine transforms. Refresh
+the potential once per outer iteration and interpolate its gradient at the
+current centres in each of the 25 wirelength updates. Local overlap correction
+and core projection remain unchanged. This is an experimental extension, not
+a term specified in the RBSM paper.
+
+The scorecard measures OpenROAD's independent global-placement heatmap, not
+the internal solver bins. `GP σ` is the area-weighted standard deviation in
+percentage points. `GP>80%` is the share of area in bins above 80% utilisation.
+OpenROAD omits empty bins; both metrics use the shared map extent including
+GPL, with missing area counted as zero. RUDY and pin HPWL are measured after
+legalisation. Do not compare a bare average over nonempty bins.
+
+### Density sweep results
+
+Nangate45, 1000 outer steps, 25 inner steps, GORDIAN start, four OpenMP
+threads, α = 0, γ = 50000 → 150000. Rate 40 for PicoRV32, 6.726 for GCD.
+For each design compare with its own zero-strength control. All passed
+OpenROAD `check_placement` after legalisation. Wirelength is legalised pin
+HPWL in µm; RUDY is estimated demand, not global routing overflow.
+
+| Design | Strength | GP σ (pp) | Area >80% | Legal HPWL | RUDY bins >100% |
+|---|---:|---:|---:|---:|---:|
+| PicoRV32 | 0 | 31.03 | 41.13% | 302840 | 5.86% |
+| PicoRV32 | 2 | 15.01 | 9.65% | 344337 | 4.68% |
+| PicoRV32 | 5 | 9.67 | 1.71% | 354123 | 4.39% |
+| PicoRV32 | 10 | 7.23 | 0.21% | 360507 | 4.52% |
+| PicoRV32 | 20 | 6.16 | 0.00% | 365428 | 5.35% |
+| GCD | 0 | 25.39 | 27.70% | 3618 | 0.00% |
+| GCD | 2 | 22.41 | 18.47% | 3689 | 0.00% |
+| GCD | 5 | 14.89 | 9.23% | 3721 | 0.00% |
+| GCD | 10 | 12.93 | 0.00% | 3762 | 0.00% |
+| GCD | 20 | 12.18 | 0.00% | 3794 | 0.00% |
+
+The most uniform placement is not the least congested. Strength 5 reduced
+PicoRV32's estimated overloaded bins from 394 to 295 at 16.9% extra wirelength.
+The field is opt-in. A useful next experiment is to penalise only excess above
+a capacity threshold rather than seeking uniform density everywhere.
 
 ## GORDIAN initialisation — 2026-12-31
 

@@ -67,6 +67,7 @@ HYBRID_RATE ?= 40
 HYBRID_STEPS ?= 1000
 HYBRID_GAMMA_START ?= 50000
 HYBRID_GAMMA_END ?= 150000
+HYBRID_DENSITY ?= 0
 
 .PHONY: $(COMMAND_GOALS)
 
@@ -134,11 +135,12 @@ bench-hybrid: configure
 	$(BENCH_REF); \
 	for name in GORDIAN Hybrid; do \
 		dir="$$run/$$name"; mkdir "$$dir"; \
-		steps=0; if test "$$name" = Hybrid; then steps="$(HYBRID_STEPS)"; fi; \
-		printf '%s: rate %s, gamma %s -> %s, %s outer steps\n' \
-			"$$name" "$(HYBRID_RATE)" "$(HYBRID_GAMMA_START)" "$(HYBRID_GAMMA_END)" "$$steps"; \
+		steps=0; density=0; \
+		if test "$$name" = Hybrid; then steps="$(HYBRID_STEPS)"; density="$(HYBRID_DENSITY)"; fi; \
+		printf '%s: rate %s, gamma %s -> %s, %s outer steps, density strength %s\n' \
+			"$$name" "$(HYBRID_RATE)" "$(HYBRID_GAMMA_START)" "$(HYBRID_GAMMA_END)" "$$steps" "$$density"; \
 		"$(BUILD_DIR)/rbsm_trial" "$(ODB)" "$(HYBRID_RATE)" 0 \
-			"$(HYBRID_GAMMA_START)" "$(HYBRID_GAMMA_END)" "$$steps" --gordian \
+			"$(HYBRID_GAMMA_START)" "$(HYBRID_GAMMA_END)" "$$steps" --gordian --density "$$density" \
 			--write-db "$$dir/global_placement.odb" > "$$dir/trial.csv"; \
 		"$(PYTHON)" scripts/bench.py evaluate "$$dir" $(BENCH_OPTIONS); \
 		test -s "$$dir/bench/heatmaps/legal_rudy.csv" || \
@@ -206,7 +208,7 @@ help:
 		'make run gcd         Run another design (any of: make designs); prefixes work' \
 		'make bench gcd       Place, legalise with OpenROAD, scorecard vs references' \
 		'make bench-hybrid picorv32  Compare GORDIAN and GORDIAN + refinement with GPL, including RUDY' \
-		'  HYBRID_RATE=40 HYBRID_STEPS=1000 HYBRID_GAMMA_START=50000 HYBRID_GAMMA_END=150000' \
+		'  HYBRID_RATE=40 HYBRID_STEPS=1000 HYBRID_GAMMA_START=50000 HYBRID_GAMMA_END=150000 HYBRID_DENSITY=0' \
 		'make full gcd        run + bench in one folder (one placer run)' \
 		'make bench-run gcd   Bench the newest make run folder for gcd (= make full, no re-run)' \
 		'make bench-run gcd RUN=build/traces/gcd-...  Bench a chosen make run folder' \

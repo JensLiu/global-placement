@@ -3,6 +3,7 @@
 #include "database/writeback.h"
 #include "gordian/solver.hpp"
 #include "odb/db.h"
+#include "rbsm/density_field.hpp"
 #include "rbsm/solver.hpp"
 #include "utl/Logger.h"
 
@@ -14,6 +15,7 @@
 #include <iostream>
 #include <memory>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -55,7 +57,8 @@ void project(ModuleRegistry &registry) {
   }
 }
 
-void report(const ModuleRegistry &registry, double hpwl, double dbu) {
+void report(const ModuleRegistry &registry, double hpwl, double dbu,
+            double density_strength) {
   rbsm::SpatialIndex index(registry);
   index.build();
   double total = 0, area = 0;
@@ -78,7 +81,8 @@ void report(const ModuleRegistry &registry, double hpwl, double dbu) {
     }
   }
   std::cout << hpwl / dbu << ',' << pairs << ',' << area / (dbu * dbu) << ','
-            << (total > 0 ? 100 * area / total : 0) << ',' << outside << '\n';
+            << (total > 0 ? 100 * area / total : 0) << ',' << outside << ','
+            << density_strength << '\n';
 }
 } // namespace
 
@@ -89,9 +93,18 @@ int main(int argc, char **argv) try {
     argc -= 2;
     if (output_db.empty()) throw std::invalid_argument("Missing output path");
   }
+  double strength = 0;
+  if (argc >= 3 && std::string_view(argv[argc - 2]) == "--density") {
+    const std::string text = argv[argc - 1];
+    size_t consumed = 0;
+    strength = std::stod(text, &consumed);
+    if (consumed != text.size() || !std::isfinite(strength) || strength < 0)
+      throw std::invalid_argument("Density strength must be finite and nonnegative");
+    argc -= 2;
+  }
   if (argc != 7 && argc != 8) {
     std::cerr << "Usage: rbsm_trial design.odb rate alpha gamma_start gamma_end "
-                 "outer_steps [seed|--gordian] [--write-db out.odb]\n";
+                 "outer_steps [seed|--gordian] [--density strength] [--write-db out.odb]\n";
     return 1;
   }
   const double rate = std::stod(argv[2]), alpha = std::stod(argv[3]);
@@ -130,15 +143,26 @@ int main(int argc, char **argv) try {
   } else {
     solver.random_initialise(seed);
   }
+  std::optional<rbsm::DensityField> field;
+  if (strength > 0 && steps > 0)
+    field.emplace(registry, 7.0 * block->getDbUnitsPerMicron());
   gordian::tracer::Tracer trace;
   trace.sample_rbsm(registry, 0, "input");
   for (int k = 0; k < steps; ++k) {
     const double progress = steps == 1 ? 0 : double(k) / (steps - 1);
     const double lr = rate * (1 + std::cos(std::numbers::pi * std::max(0, k - 1) / steps)) / 2;
     const double gamma = start * std::pow(end / start, progress);
+    if (field) field->update(registry);
     for (int inner = 0; inner < 25; ++inner) {
       auto wire = solver.hpwl_subpass();
       solver.add_mean_field(wire);
+      if (field) {
+        for (const auto &module : registry.movable_modules()) {
+          const auto [gx, gy] = field->gradient(module.get_x(), module.get_y());
+          wire.dx[module.get_id()] += strength * gx;
+          wire.dy[module.get_id()] += strength * gy;
+        }
+      }
       solver.update_positions(wire, lr);
       // An empty map applies the same positive weight to every pair.
       const auto overlap = solver.overlap_subpass({}, nullptr, gamma);
@@ -160,7 +184,8 @@ int main(int argc, char **argv) try {
   std::cout << rate << ',' << alpha << ',' << start << ',' << end << ','
             << steps << ',' << (from_gordian ? "gordian" : std::to_string(seed))
             << ',';
-  report(registry, solver.hpwl_subpass().val, block->getDbUnitsPerMicron());
+  report(registry, solver.hpwl_subpass().val, block->getDbUnitsPerMicron(),
+         strength);
   return 0;
 } catch (const std::exception &error) {
   std::cerr << error.what() << '\n';
