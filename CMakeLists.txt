@@ -61,6 +61,11 @@ add_dependencies(odb_hello clangd_database)
 
 include(CTest)
 if(BUILD_TESTING)
+  # Optional operator audit. PyTorch runs separately, not inside the placer.
+  add_executable(rbsm_gradients EXCLUDE_FROM_ALL tests/rbsm_gradients.cpp)
+  target_link_libraries(rbsm_gradients PRIVATE placement_tracer placement_json placement_boost_headers)
+  target_compile_options(rbsm_gradients PRIVATE -Wall -Wextra -Wpedantic)
+
   # Opt-in: requires a real ORFS ODB, so it is not an automatic CTest test.
   add_executable(real_design_audit EXCLUDE_FROM_ALL tests/real_design_audit.cpp)
   target_include_directories(real_design_audit PRIVATE src)
