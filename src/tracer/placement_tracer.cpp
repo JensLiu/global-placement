@@ -105,7 +105,9 @@ IterationSnapshot SnapshotSampler::iteration(
     if (debug.parent_id != RegionDebugInfo::no_parent) {
       parent = debug.parent_id;
     }
-    result.regions.push_back({debug.id, parent, debug.depth, box});
+    const auto [centre_x, centre_y] = region.get_centre_xy();
+    result.regions.push_back(
+        {debug.id, parent, debug.depth, box, {centre_x, centre_y}});
     for (const auto *module : region.movable_modules) {
       if (!module || !registry.is_movable(module->get_id()) ||
           registry.at(module->get_id()) != module) {
