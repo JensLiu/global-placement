@@ -68,10 +68,10 @@ int main() {
   auto *empty = odb::dbNet::create(block, "empty");
   empty->setWeight(1);
 
-  using gordian::ModuleRef;
+  using database::ModuleRef;
   using gordian::Solver;
   using gordian::GlobalParameterBuilder;
-  gordian::ModuleRegistry registry;
+  database::ModuleRegistry registry;
   bool before_collect_rejected = false;
   try {
     registry.from_inst(moving);
@@ -79,7 +79,7 @@ int main() {
     before_collect_rejected = true;
   }
   require(before_collect_rejected, "lookup before collect was accepted");
-  registry.collect(block, gordian::IoMode::FIXED);
+  registry.collect(block, database::IoMode::FIXED);
   const auto moving_ref = registry.from_inst(moving);
   const auto fixed_ref = registry.from_inst(fixed);
   const auto io_ref = registry.from_bterm(io);
@@ -105,24 +105,24 @@ int main() {
   for (std::size_t id = 0; id < registry.size(); ++id) {
     require(registry.at(id)->get_id() == id, "ID differs from registry index");
   }
-  const auto pin = gordian::PinRef::from_iterm(moving->findITerm("A"), *moving_ref);
+  const auto pin = database::PinRef::from_iterm(moving->findITerm("A"), *moving_ref);
   require(pin.get_module().get_id() == moving_ref->get_id(), "pin lost owner ID");
   bool wrong_owner_rejected = false;
   try {
-    gordian::PinRef::from_iterm(moving->findITerm("A"), *fixed_ref);
+    database::PinRef::from_iterm(moving->findITerm("A"), *fixed_ref);
   } catch (const std::invalid_argument &) {
     wrong_owner_rejected = true;
   }
   require(wrong_owner_rejected, "mismatched pin owner was accepted");
   // Multiplicity and grouping are checked through the public build result below.
-  const auto io_pin = gordian::PinRef::from_bterm(io, *io_ref);
+  const auto io_pin = database::PinRef::from_bterm(io, *io_ref);
   require(io_pin.get_offset() == std::pair<double, double>{0, 0},
           "IO offset is not zero");
   near(pin.get_offset().first, -3.5);
   near(pin.get_offset().second, -2.5);
 
   // Region membership borrows the canonical wrapper, not its coordinate cache.
-  gordian::Region region;
+  database::Region region;
   region.movable_modules.push_back(moving_ref);
   require(region.representative() == moving_ref, "region lost module identity");
   const auto original_xy = moving_ref->get_xy();
@@ -134,19 +134,19 @@ int main() {
 
   // The OpenMP builder must reproduce the serial system.
   const auto same_as_parallel = [&](const gordian::MovableSystem &serial,
-                                    gordian::IoMode mode) {
+                                    database::IoMode mode) {
     const auto parallel = GlobalParameterBuilder::build_parallel(block, registry, mode);
     near((Eigen::MatrixXd(serial.C) - Eigen::MatrixXd(parallel.C)).norm(), 0);
     near((serial.bx - parallel.bx).norm(), 0);
     near((serial.by - parallel.by).norm(), 0);
   };
-  auto parameters = GlobalParameterBuilder{}.build(block, registry, gordian::IoMode::FIXED);
+  auto parameters = GlobalParameterBuilder{}.build(block, registry, database::IoMode::FIXED);
   require(parameters.C.rows() == 1 && parameters.C.cols() == 1,
           "returned system is not movable-only");
   near(parameters.C.coeff(0, 0), 1.0);
   near(parameters.bx(0), -70.0);
   near(parameters.by(0), -124.0);
-  same_as_parallel(parameters, gordian::IoMode::FIXED);
+  same_as_parallel(parameters, database::IoMode::FIXED);
 
   // Solver exposes the same owned reduced result, not full-system storage.
   Solver with_io(block);
@@ -155,17 +155,17 @@ int main() {
   near(with_io.parameters().by(0), -124.0);
 
   // Results outlive temporary builders and do not borrow registry storage.
-  registry.collect(block, gordian::IoMode::SKIP);
+  registry.collect(block, database::IoMode::SKIP);
   near(parameters.bx(0), -70.0);
-  auto skip = GlobalParameterBuilder{}.build(block, registry, gordian::IoMode::SKIP);
+  auto skip = GlobalParameterBuilder{}.build(block, registry, database::IoMode::SKIP);
   require(skip.C.rows() == 1, "skip result is not movable-only");
   near(skip.C.coeff(0, 0), 2.0 / 3.0);
   // Reacquire after recollection: pointers into the old collection are invalid.
   near(skip.bx(0), -(2.0 / 3.0) * registry.from_inst(fixed)->get_xy().first);
   near(skip.by(0), -(2.0 / 3.0) * registry.from_inst(fixed)->get_xy().second);
-  same_as_parallel(skip, gordian::IoMode::SKIP);
+  same_as_parallel(skip, database::IoMode::SKIP);
   const auto before = Eigen::MatrixXd(skip.C);
-  skip = GlobalParameterBuilder{}.build(block, registry, gordian::IoMode::SKIP);
+  skip = GlobalParameterBuilder{}.build(block, registry, database::IoMode::SKIP);
   near((Eigen::MatrixXd(skip.C) - before).norm(), 0);
 
   // Move ownership of Eigen buffers rather than copying their coefficients.
@@ -183,49 +183,49 @@ int main() {
 
   // No-fixed fast path.
   fixed->setPlacementStatus(odb::dbPlacementStatus::PLACED);
-  registry.collect(block, gordian::IoMode::SKIP);
-  auto all_movable = GlobalParameterBuilder{}.build(block, registry, gordian::IoMode::SKIP);
+  registry.collect(block, database::IoMode::SKIP);
+  auto all_movable = GlobalParameterBuilder{}.build(block, registry, database::IoMode::SKIP);
   require(all_movable.C.rows() == 2, "all-movable dimensions");
   near(all_movable.C.coeff(0, 0), 2.0 / 3.0);
   near(all_movable.C.coeff(0, 1), -2.0 / 3.0);
   near(all_movable.bx.norm(), 0);
-  same_as_parallel(all_movable, gordian::IoMode::SKIP);
+  same_as_parallel(all_movable, database::IoMode::SKIP);
   near(all_movable.by.norm(), 0);
 
   fixed->findITerm("A")->disconnect();
-  auto same_module = GlobalParameterBuilder{}.build(block, registry, gordian::IoMode::SKIP);
+  auto same_module = GlobalParameterBuilder{}.build(block, registry, database::IoMode::SKIP);
   near(Eigen::MatrixXd(same_module.C).norm(), 0);
   near(same_module.bx.norm(), 0);
 
   // All fixed: no unknowns remain.
   moving->setPlacementStatus(odb::dbPlacementStatus::LOCKED);
   fixed->setPlacementStatus(odb::dbPlacementStatus::LOCKED);
-  registry.collect(block, gordian::IoMode::FIXED);
-  auto all_fixed = GlobalParameterBuilder{}.build(block, registry, gordian::IoMode::FIXED);
+  registry.collect(block, database::IoMode::FIXED);
+  auto all_fixed = GlobalParameterBuilder{}.build(block, registry, database::IoMode::FIXED);
   require(all_fixed.C.rows() == 0 && all_fixed.C.cols() == 0 &&
               all_fixed.bx.size() == 0 && all_fixed.by.size() == 0,
           "all-fixed result is not empty");
 
   // Empty but collected registry is also valid.
   auto* empty_block = odb::dbBlock::create(block, "empty_block");
-  gordian::ModuleRegistry empty_registry;
-  empty_registry.collect(empty_block, gordian::IoMode::SKIP);
+  database::ModuleRegistry empty_registry;
+  empty_registry.collect(empty_block, database::IoMode::SKIP);
   auto empty_system = GlobalParameterBuilder{}.build(
-      empty_block, empty_registry, gordian::IoMode::SKIP);
+      empty_block, empty_registry, database::IoMode::SKIP);
   require(empty_system.C.rows() == 0 && empty_system.bx.size() == 0,
           "empty registry failed");
 
   bool null_rejected = false;
   try {
-    (void)GlobalParameterBuilder{}.build(nullptr, registry, gordian::IoMode::FIXED);
+    (void)GlobalParameterBuilder{}.build(nullptr, registry, database::IoMode::FIXED);
   } catch (const std::invalid_argument&) {
     null_rejected = true;
   }
   require(null_rejected, "null block accepted");
   bool uncollected_rejected = false;
   try {
-    gordian::ModuleRegistry uncollected;
-    (void)GlobalParameterBuilder{}.build(block, uncollected, gordian::IoMode::SKIP);
+    database::ModuleRegistry uncollected;
+    (void)GlobalParameterBuilder{}.build(block, uncollected, database::IoMode::SKIP);
   } catch (const std::logic_error&) {
     uncollected_rejected = true;
   }
@@ -234,10 +234,10 @@ int main() {
   // A missing registration must not fabricate an IO anchor. The existing
   // registry skips zero-BPin IOs; the builder must reject their later lookup.
   odb::dbBTerm::create(net, "unplaced");
-  registry.collect(block, gordian::IoMode::FIXED);
+  registry.collect(block, database::IoMode::FIXED);
   bool missing_rejected = false;
   try {
-    (void)GlobalParameterBuilder{}.build(block, registry, gordian::IoMode::FIXED);
+    (void)GlobalParameterBuilder{}.build(block, registry, database::IoMode::FIXED);
   } catch (const std::out_of_range&) {
     missing_rejected = true;
   }

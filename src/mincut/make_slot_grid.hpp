@@ -1,6 +1,6 @@
 #pragma once
 
-#include "gordian/region.hpp"
+#include "database/region.hpp"
 #include "mincut/slot_grid.hpp"
 #include <cmath>
 #include <cstddef>
@@ -9,7 +9,7 @@
 
 namespace mincut {
 
-inline auto make_slot_grid(const gordian::Region &chip, std::size_t n_cells,
+inline auto make_slot_grid(const database::Region &chip, std::size_t n_cells,
                            double row_height) -> SlotGrid {
   if (n_cells == 0 || row_height <= 0 || !chip.has_free_area())
     throw std::invalid_argument("make_slot_grid: no cells or no free area");

@@ -1,9 +1,9 @@
 #pragma once
 
 #include "database/module_registry.hpp"
-#include "gordian/region.hpp"
+#include "database/region.hpp"
 #include <odb/db.h>
-namespace gordian {
+namespace database {
 
 inline auto make_core_region(odb::dbBlock *block,
                              const ModuleRegistry &registry) -> Region {
@@ -32,4 +32,4 @@ inline auto make_core_region(odb::dbBlock *block,
 #endif
   return region;
 }
-} // namespace gordian
+} // namespace database

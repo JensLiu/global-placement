@@ -145,7 +145,7 @@ int main(int argc, char *argv[]) {
       if (found == solved.end()) {
         throw std::runtime_error("final frame lacks module " + name);
       }
-      gordian::place_inst_centre(inst, found->second.first, found->second.second);
+      database::place_inst_centre(inst, found->second.first, found->second.second);
       ++n_moved;
     }
     if (n_insts != block->getInsts().size()) {
@@ -153,7 +153,7 @@ int main(int argc, char *argv[]) {
                                " instances, ODB has " +
                                std::to_string(block->getInsts().size()));
     }
-    gordian::write_new_db(*database, output_db);
+    database::write_new_db(*database, output_db);
     std::cout << "Wrote global placement (" << n_moved << " movable instances, frame "
               << frame.at("frame").to_number<long>() << ") to " << output_db
               << std::endl;

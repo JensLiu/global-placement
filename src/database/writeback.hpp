@@ -7,7 +7,7 @@
 
 #include "odb/db.h"
 
-namespace gordian {
+namespace database {
 
 // Move an instance so its bbox centre lands on the solved centre (x, y), in
 // DBU. Orientation is unchanged. Shared by `odb_hello --write-db` and
@@ -36,4 +36,4 @@ inline void write_new_db(odb::dbDatabase &database,
   database.write(output);
 }
 
-} // namespace gordian
+} // namespace database
